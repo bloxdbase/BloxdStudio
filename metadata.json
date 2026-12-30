@@ -1,0 +1,6 @@
+{
+  "name": "Bloxd Studio - World Builder & Schematic Designer",
+  "description": "Design, build, and publish custom Bloxd.io worlds with a Roblox Studio-style 3D editor and export .bloxdschem files.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

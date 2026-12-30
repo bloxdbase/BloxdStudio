@@ -1,0 +1,965 @@
+import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import {
+  VoxelMap,
+  VoxelData,
+  VoxelPosition,
+  ToolType,
+  CameraMode,
+  SkyPreset,
+  HistoryStep,
+  PrefabItem,
+  StudioFolder,
+  StudioScript,
+} from './types/bloxd';
+import { BLOXD_PREFABS } from './data/prefabs';
+import { INITIAL_FOLDERS, INITIAL_SCRIPTS } from './data/starterScripts';
+import { makeCoordKey } from './utils/schematicUtils';
+import { parseBxExport } from './utils/bxFormat';
+
+import { TopRibbon, RibbonTabType } from './components/studio/TopRibbon';
+import { Viewport3D } from './components/studio/Viewport3D';
+import { PaletteBar } from './components/studio/PaletteBar';
+import { ExplorerPanel, ExplorerAddScriptOptions } from './components/studio/ExplorerPanel';
+import { PropertiesPanel } from './components/studio/PropertiesPanel';
+import { type ExportModalTab } from './components/studio/ExportModal';
+import { type DesktopPlatformKey } from './components/studio/DesktopDownloadModal';
+import type { ScriptEditorController } from './components/studio/ScriptEditorPane';
+
+const ScriptEditorPane = lazy(() =>
+  import('./components/studio/ScriptEditorPane').then((m) => ({ default: m.ScriptEditorPane }))
+);
+const AIAssistantPanel = lazy(() =>
+  import('./components/studio/AIAssistantPanel').then((m) => ({ default: m.AIAssistantPanel }))
+);
+const LazyToolboxModal = lazy(() =>
+  import('./components/studio/ToolboxModal').then((m) => ({ default: m.ToolboxModal }))
+);
+const ExportModal = lazy(() =>
+  import('./components/studio/ExportModal').then((m) => ({ default: m.ExportModal }))
+);
+const CommunityModal = lazy(() =>
+  import('./components/studio/CommunityModal').then((m) => ({ default: m.CommunityModal }))
+);
+const WorldSettingsModal = lazy(() =>
+  import('./components/studio/WorldSettingsModal').then((m) => ({ default: m.WorldSettingsModal }))
+);
+const TexturePackModal = lazy(() =>
+  import('./components/studio/TexturePackModal').then((m) => ({ default: m.TexturePackModal }))
+);
+const DesktopDownloadModal = lazy(() =>
+  import('./components/studio/DesktopDownloadModal').then((m) => ({
+    default: m.DesktopDownloadModal,
+  }))
+);
+import { getTexturePack, preloadAllBloxdyTextures } from './utils/bloxdyTextures';
+import { ScriptChatMessage, runScriptOnPlace1 } from './utils/bloxdScriptRuntime';
+import { AssistantErrorEntry } from './utils/assistantHelpers';
+import { Sparkles, Box, X } from 'lucide-react';
+
+export default function App() {
+  // World State (starts with an empty Place1 world; load prefabs via Toolbox or ask AI with blueprints)
+  const [worldName, setWorldName] = useState('Place1');
+  const [voxels, setVoxels] = useState<VoxelMap>(() => new Map());
+
+  const [spawnPoint, setSpawnPoint] = useState<VoxelPosition>({ x: 0, y: 1, z: 0 });
+  const [skyPreset, setSkyPreset] = useState<SkyPreset>('day');
+  const [gridSize, setGridSize] = useState(32);
+  const [showGrid, setShowGrid] = useState(true);
+
+  // Folders & Scripts State
+  const [folders, setFolders] = useState<StudioFolder[]>(INITIAL_FOLDERS);
+  const [scripts, setScripts] = useState<StudioScript[]>(INITIAL_SCRIPTS);
+
+  // Document Tabs (Place1 + open Script tabs like Roblox Studio)
+  const [openScriptIds, setOpenScriptIds] = useState<string[]>([]);
+  const [activeDocumentTab, setActiveDocumentTab] = useState<'place' | string>('place');
+  const [ribbonTab, setRibbonTab] = useState<RibbonTabType>('home');
+  const scriptEditorControllerRef = useRef<ScriptEditorController | null>(null);
+
+  // Studio Tools & Palette
+  const [activeTool, setActiveTool] = useState<ToolType>('pencil');
+  const [activeBlockId, setActiveBlockId] = useState<string>('stone_brick');
+  const [hotbar, setHotbar] = useState<string[]>([
+    'grass_block',
+    'stone_brick',
+    'maple_log',
+    'maple_planks',
+    'glass',
+    'dim_lamp_on',
+    'jump_pad',
+    'checkpoint',
+    'water',
+  ]);
+
+  // Parameters
+  const [sphereRadius, setSphereRadius] = useState<number>(4);
+  const [wallHeight, setWallHeight] = useState<number>(3);
+
+  // Studio Dock Panels (stacked on right like Roblox Studio)
+  const [showExplorer, setShowExplorer] = useState(true);
+  const [showProperties, setShowProperties] = useState(true);
+  const [cameraMode, setCameraMode] = useState<CameraMode>('orbit');
+
+  // Play Mode
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  // Hover Inspector state
+  const [hoverCoord, setHoverCoord] = useState<VoxelPosition | null>(null);
+  const [hoverBlockId, setHoverBlockId] = useState<string | null>(null);
+
+  // Undo / Redo History
+  const [history, setHistory] = useState<HistoryStep[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+
+  // Modals & AI Panel
+  const [isPrefabsOpen, setIsPrefabsOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exportInitialTab, setExportInitialTab] = useState<ExportModalTab>('bx');
+  const [isCommunityOpen, setIsCommunityOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isAssistantOpen, setIsAssistantOpen] = useState(false);
+  const [hasOpenedAssistant, setHasOpenedAssistant] = useState(false);
+  const [isTexturePackOpen, setIsTexturePackOpen] = useState(false);
+  const [isDesktopDownloadOpen, setIsDesktopDownloadOpen] = useState(false);
+  const [downloadPlatform, setDownloadPlatform] = useState<DesktopPlatformKey>('windows');
+  const [texturePackVersion, setTexturePackVersion] = useState(0);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [runtimeErrors, setRuntimeErrors] = useState<AssistantErrorEntry[]>([]);
+
+  const handleRuntimeLog = useCallback((msg: ScriptChatMessage) => {
+    if (msg.type === 'error') {
+      setRuntimeErrors((prev) => [
+        ...prev.slice(-9),
+        { text: msg.text, timestamp: msg.timestamp },
+      ]);
+    }
+  }, []);
+
+  // File Input Ref for .bx / .bloxdschem loading
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Active Script object (when a script document tab is open and selected)
+  const activeScript =
+    activeDocumentTab !== 'place'
+      ? scripts.find((s) => s.id === activeDocumentTab) || null
+      : null;
+
+  useEffect(() => {
+    if (isAssistantOpen) {
+      setHasOpenedAssistant(true);
+    }
+  }, [isAssistantOpen]);
+
+  // Preload starter grass texture on initial mount; other block textures load on demand
+  useEffect(() => {
+    preloadAllBloxdyTextures();
+  }, []);
+
+  // Folder Operations
+  const handleAddFolder = useCallback((name: string) => {
+    const newFolder: StudioFolder = {
+      id: `folder_${Date.now()}`,
+      name,
+      isOpen: true,
+    };
+    setFolders((prev) => [...prev, newFolder]);
+  }, []);
+
+  const handleDeleteFolder = useCallback((folderId: string) => {
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    setScripts((prev) =>
+      prev.map((s) => (s.folderId === folderId ? { ...s, folderId: null } : s))
+    );
+  }, []);
+
+  // Script Operations (never append .js / .ts in Studio UI)
+  const handleAddScript = useCallback(
+    (name: string, folderId?: string | null, optsOrCode?: string | ExplorerAddScriptOptions) => {
+      const opts: ExplorerAddScriptOptions =
+        typeof optsOrCode === 'string' ? { code: optsOrCode } : optsOrCode || {};
+      const cleanName = name.trim().replace(/\.(js|ts)$/i, '') || 'Script';
+      const defaultCode =
+        opts.code ||
+        (opts.language === 'typescript'
+          ? `// ${cleanName} (TypeScript)\nonBlockStandStart = (playerId: PlayerId, x: number, y: number, z: number, blockName: BlockName) => {\n  // Official Bloxd.io typed world code\n};\n`
+          : `// ${cleanName}\nonBlockStandStart = (playerId, x, y, z, blockName) => {\n  // Custom Bloxd.io game logic\n};\n`);
+      const newScript: StudioScript = {
+        id: `script_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        name: cleanName,
+        code: defaultCode,
+        enabled: true,
+        folderId: folderId ?? null,
+        language: opts.language || 'javascript',
+        kind: opts.kind || (cleanName.toLowerCase() === 'index' ? 'index' : 'script'),
+        description: opts.description,
+        shopItem: opts.shopItem,
+      };
+      setScripts((prev) => [...prev, newScript]);
+      setOpenScriptIds((prev) => (prev.includes(newScript.id) ? prev : [...prev, newScript.id]));
+      setActiveDocumentTab(newScript.id);
+      setRibbonTab('script');
+    },
+    []
+  );
+
+  const handleSelectScript = useCallback((script: StudioScript) => {
+    setOpenScriptIds((prev) => (prev.includes(script.id) ? prev : [...prev, script.id]));
+    setActiveDocumentTab(script.id);
+    setRibbonTab('script');
+  }, []);
+
+  const handleCloseScriptTab = useCallback(
+    (scriptId: string) => {
+      setOpenScriptIds((prev) => {
+        const next = prev.filter((id) => id !== scriptId);
+        if (activeDocumentTab === scriptId) {
+          if (next.length > 0) {
+            setActiveDocumentTab(next[next.length - 1]);
+            setRibbonTab('script');
+          } else {
+            setActiveDocumentTab('place');
+            setRibbonTab('home');
+          }
+        }
+        return next;
+      });
+    },
+    [activeDocumentTab]
+  );
+
+  const handleSwitchToPlace = useCallback(() => {
+    setActiveDocumentTab('place');
+    if (ribbonTab === 'script') {
+      setRibbonTab('home');
+    }
+  }, [ribbonTab]);
+
+  const handleUpdateScript = useCallback((updated: StudioScript) => {
+    const cleanUpdated = {
+      ...updated,
+      name: updated.name.replace(/\.(js|ts)$/i, ''),
+    };
+    setScripts((prev) => prev.map((s) => (s.id === cleanUpdated.id ? cleanUpdated : s)));
+  }, []);
+
+  const handleChangeScriptCode = useCallback((scriptId: string, newCode: string) => {
+    setScripts((prev) => prev.map((s) => (s.id === scriptId ? { ...s, code: newCode } : s)));
+  }, []);
+
+  const handleDeleteScript = useCallback(
+    (id: string) => {
+      setScripts((prev) => prev.filter((s) => s.id !== id));
+      handleCloseScriptTab(id);
+    },
+    [handleCloseScriptTab]
+  );
+
+  const handleMonetiseInsert = useCallback(
+    (code: string, suggestedScriptName: string, replace = false) => {
+      if (activeScript && scriptEditorControllerRef.current) {
+        if (replace) {
+          scriptEditorControllerRef.current.insertTemplate(code);
+        } else {
+          scriptEditorControllerRef.current.insertSnippet(code);
+        }
+        setActiveDocumentTab(activeScript.id);
+        return;
+      }
+      handleAddScript(suggestedScriptName, folders[0]?.id, code);
+      setStatusMessage(`Created ${suggestedScriptName} script`);
+      setTimeout(() => setStatusMessage(null), 3500);
+    },
+    [activeScript, folders, handleAddScript]
+  );
+
+  const handleToggleScript = useCallback((id: string) => {
+    setScripts((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s))
+    );
+  }, []);
+
+  // Apply Voxel Modifications with History Record
+  const handleModifyVoxels = useCallback(
+    (
+      toAdd: Map<string, { blockId: string }>,
+      toRemove: Map<string, { blockId: string }>,
+      description: string
+    ) => {
+      setVoxels((prev) => {
+        const next = new Map(prev);
+        const recordedRemoved = new Map<string, VoxelData>();
+        const recordedAdded = new Map<string, VoxelData>();
+
+        for (const [key] of toRemove) {
+          if (next.has(key)) {
+            recordedRemoved.set(key, next.get(key)!);
+            next.delete(key);
+          }
+        }
+
+        for (const [key, data] of toAdd) {
+          if (next.has(key)) {
+            recordedRemoved.set(key, next.get(key)!);
+          }
+          next.set(key, data);
+          recordedAdded.set(key, data);
+        }
+
+        setHistory((currHist) => {
+          const truncated = currHist.slice(0, historyIndex + 1);
+          return [
+            ...truncated,
+            {
+              description,
+              added: recordedAdded,
+              removed: recordedRemoved,
+            },
+          ];
+        });
+        setHistoryIndex((idx) => idx + 1);
+
+        return next;
+      });
+    },
+    [historyIndex]
+  );
+
+  // Apply Voxel Actions from AI Assistant
+  const handleApplyAIActions = useCallback(
+    (
+      actions: Array<{ type: string; x: number; y: number; z: number; blockId?: string }>,
+      description: string
+    ) => {
+      const toAdd = new Map<string, { blockId: string }>();
+      const toRemove = new Map<string, { blockId: string }>();
+
+      for (const action of actions) {
+        const key = makeCoordKey(action.x, action.y, action.z);
+        if (action.type === 'remove') {
+          toRemove.set(key, { blockId: 'air' });
+        } else {
+          toAdd.set(key, { blockId: action.blockId || activeBlockId });
+        }
+      }
+
+      handleModifyVoxels(toAdd, toRemove, description);
+    },
+    [activeBlockId, handleModifyVoxels]
+  );
+
+  // Execute the active script's official Bloxd.io world API calls directly on Place1
+  const handleRunScriptOnPlace1 = useCallback(() => {
+    if (!activeScript) return;
+    const result = runScriptOnPlace1(activeScript, voxels, spawnPoint);
+    for (const log of result.logs) {
+      handleRuntimeLog(log);
+    }
+    if (result.error) {
+      setStatusMessage(`Script error: ${result.error}`);
+      setTimeout(() => setStatusMessage(null), 5000);
+      return;
+    }
+    if (result.added.size > 0 || result.removed.size > 0) {
+      const cleanName = activeScript.name.replace(/\.(js|ts)$/i, '');
+      handleModifyVoxels(result.added, result.removed, `Run script: ${cleanName}`);
+      setActiveDocumentTab('place');
+      setStatusMessage(
+        `${cleanName} updated ${worldName} (${result.added.size} placed, ${result.removed.size} removed)`
+      );
+    } else {
+      setStatusMessage(
+        `${activeScript.name.replace(/\.(js|ts)$/i, '')} ran on ${worldName} (no top-level block changes)`
+      );
+    }
+    setTimeout(() => setStatusMessage(null), 4500);
+  }, [activeScript, voxels, spawnPoint, worldName, handleModifyVoxels, handleRuntimeLog]);
+
+  // Undo Handler
+  const handleUndo = useCallback(() => {
+    if (historyIndex < 0) return;
+    const step = history[historyIndex];
+
+    setVoxels((prev) => {
+      const next = new Map(prev);
+      for (const [key] of step.added) {
+        next.delete(key);
+      }
+      for (const [key, data] of step.removed) {
+        next.set(key, data);
+      }
+      return next;
+    });
+
+    setHistoryIndex((idx) => idx - 1);
+  }, [history, historyIndex]);
+
+  // Redo Handler
+  const handleRedo = useCallback(() => {
+    if (historyIndex >= history.length - 1) return;
+    const step = history[historyIndex + 1];
+
+    setVoxels((prev) => {
+      const next = new Map(prev);
+      for (const [key] of step.removed) {
+        next.delete(key);
+      }
+      for (const [key, data] of step.added) {
+        next.set(key, data);
+      }
+      return next;
+    });
+
+    setHistoryIndex((idx) => idx + 1);
+  }, [history, historyIndex]);
+
+  // Global Keyboard Shortcuts (Ctrl+Z, Ctrl+Y, 1-9 Hotbar)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        document.activeElement?.tagName === 'INPUT' ||
+        document.activeElement?.tagName === 'TEXTAREA' ||
+        document.activeElement?.tagName === 'SELECT' ||
+        Boolean(document.activeElement?.closest('.monaco-editor'))
+      ) {
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) {
+            handleRedo();
+          } else {
+            handleUndo();
+          }
+        } else if (e.key === 'y') {
+          e.preventDefault();
+          handleRedo();
+        }
+      } else {
+        const keyNum = parseInt(e.key, 10);
+        if (!isNaN(keyNum) && keyNum >= 1 && keyNum <= 9) {
+          const selected = hotbar[keyNum - 1];
+          if (selected) {
+            setActiveBlockId(selected);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleUndo, handleRedo, hotbar]);
+
+  // Load Prefab Item
+  const handleInsertPrefab = (prefab: PrefabItem) => {
+    const toAdd = new Map<string, { blockId: string }>();
+    for (const v of prefab.voxels) {
+      toAdd.set(makeCoordKey(v.x, v.y, v.z), { blockId: v.blockId });
+    }
+    handleModifyVoxels(toAdd, new Map(), `Insert Prefab: ${prefab.name}`);
+    setWorldName(prefab.name);
+    setActiveDocumentTab('place');
+    setRibbonTab('home');
+  };
+
+  // Load Community World
+  const handleLoadCommunityWorld = (name: string, loadedVoxels: VoxelMap) => {
+    setVoxels(loadedVoxels);
+    setWorldName(name);
+    setHistory([]);
+    setHistoryIndex(-1);
+    setActiveDocumentTab('place');
+    setRibbonTab('home');
+  };
+
+  // Import .bx (or legacy .bloxdschem) file
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const content = event.target?.result as string;
+        const {
+          bx,
+          voxels: loadedVoxels,
+          folders: loadedFolders,
+          scripts: loadedScripts,
+          sourceFormat,
+        } = parseBxExport(content);
+
+        setVoxels(loadedVoxels);
+        setWorldName(bx.name);
+        setSpawnPoint(bx.spawnPoint);
+        setSkyPreset(bx.environment.skyPreset);
+        if (sourceFormat === 'bx' || loadedFolders.length > 0) {
+          setFolders(loadedFolders);
+        }
+        if (sourceFormat === 'bx' || loadedScripts.length > 0) {
+          const cleanScripts = loadedScripts.map((sc) => ({
+            ...sc,
+            name: sc.name.replace(/\.(js|ts)$/i, ''),
+          }));
+          setScripts(cleanScripts);
+          setOpenScriptIds([]);
+          setActiveDocumentTab('place');
+          if (ribbonTab === 'script') setRibbonTab('home');
+        }
+        setHistory([]);
+        setHistoryIndex(-1);
+        const ext = sourceFormat === 'bx' ? '.bx' : '.bloxdschem';
+        setStatusMessage(`Loaded ${bx.name}${ext}`);
+        setTimeout(() => setStatusMessage(null), 4000);
+      } catch (err: any) {
+        setStatusMessage(`Failed to parse file: ${err.message}`);
+        setTimeout(() => setStatusMessage(null), 5000);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  // Clear or New World
+  const handleNewWorld = () => {
+    setVoxels(new Map());
+    setWorldName('Place1');
+    setSpawnPoint({ x: 0, y: 1, z: 0 });
+    setHistory([]);
+    setHistoryIndex(-1);
+    setActiveDocumentTab('place');
+    setRibbonTab('home');
+  };
+
+  // Calculate World Bounding Dimensions
+  const worldDimensions = (() => {
+    if (voxels.size === 0) return { width: 0, height: 0, depth: 0 };
+    let minX = Infinity,
+      minY = Infinity,
+      minZ = Infinity;
+    let maxX = -Infinity,
+      maxY = -Infinity,
+      maxZ = -Infinity;
+
+    for (const key of voxels.keys()) {
+      const [x, y, z] = key.split(',').map(Number);
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      minZ = Math.min(minZ, z);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+      maxZ = Math.max(maxZ, z);
+    }
+    return {
+      width: maxX - minX + 1,
+      height: maxY - minY + 1,
+      depth: maxZ - minZ + 1,
+    };
+  })();
+
+  const openScripts = openScriptIds
+    .map((id) => scripts.find((s) => s.id === id))
+    .filter((s): s is StudioScript => Boolean(s));
+
+  return (
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#f2f3f5] text-[#1f2328] font-sans select-none">
+      {/* Hidden File Input for .bx / .bloxdschem Import */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        accept=".bx,.bloxdschem,.json"
+        className="hidden"
+      />
+
+      {/* Top Ribbon & Menu Bar */}
+      <TopRibbon
+        worldName={worldName}
+        setWorldName={setWorldName}
+        activeTab={ribbonTab}
+        setActiveTab={setRibbonTab}
+        hasActiveScript={Boolean(activeScript)}
+        activeTool={activeTool}
+        setActiveTool={setActiveTool}
+        canUndo={historyIndex >= 0}
+        canRedo={historyIndex < history.length - 1}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onNewWorld={handleNewWorld}
+        onOpenImport={() => fileInputRef.current?.click()}
+        onOpenExport={() => {
+          setExportInitialTab('bx');
+          setIsExportOpen(true);
+        }}
+        onOpenConverter={() => {
+          setExportInitialTab('convert');
+          setIsExportOpen(true);
+        }}
+        onOpenPrefabs={() => setIsPrefabsOpen(true)}
+        onOpenCommunity={() => setIsCommunityOpen(true)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onClearWorld={() => {
+          const removed = new Map(voxels);
+          handleModifyVoxels(new Map(), removed, 'Clear Baseplate');
+        }}
+        isPlaying={isPlaying}
+        onTogglePlay={() => setIsPlaying(!isPlaying)}
+        cameraMode={cameraMode}
+        setCameraMode={setCameraMode}
+        skyPreset={skyPreset}
+        setSkyPreset={setSkyPreset}
+        showGrid={showGrid}
+        setShowGrid={setShowGrid}
+        showExplorer={showExplorer}
+        setShowExplorer={setShowExplorer}
+        showProperties={showProperties}
+        setShowProperties={setShowProperties}
+        sphereRadius={sphereRadius}
+        setSphereRadius={setSphereRadius}
+        onOpenAssistant={() => setIsAssistantOpen((v) => !v)}
+        isAssistantOpen={isAssistantOpen}
+        onOpenDesktopDownload={(plat = 'windows') => {
+          setDownloadPlatform(plat);
+          setIsDesktopDownloadOpen(true);
+        }}
+        onOpenTexturePack={() => setIsTexturePackOpen(true)}
+        texturePackName={getTexturePack() === 'bloxdy_default' ? 'Bloxdy (GitHub)' : 'Procedural'}
+        onScriptFind={() => scriptEditorControllerRef.current?.toggleFind()}
+        onScriptFormat={() => scriptEditorControllerRef.current?.formatCode()}
+        onScriptToggleComment={() => scriptEditorControllerRef.current?.toggleComment()}
+        onScriptInsertTemplate={(code) => scriptEditorControllerRef.current?.insertTemplate(code)}
+        onScriptInsertSnippet={(code) => scriptEditorControllerRef.current?.insertSnippet(code)}
+        onMonetiseInsert={handleMonetiseInsert}
+        onRunScriptOnPlace1={activeScript ? handleRunScriptOnPlace1 : undefined}
+        onScriptAskAssistant={() => setIsAssistantOpen(true)}
+        onCloseActiveScript={
+          activeScript ? () => handleCloseScriptTab(activeScript.id) : undefined
+        }
+      />
+
+      {/* Main Studio Workspace: Left Docked Bloxd Studio AI + Center Main Area (Place1 / Script Editor) + Right Stacked Docks */}
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* Left Dock: Connected Bloxd Studio AI Side Panel or Dock Rail */}
+        {!isPlaying && (
+          <>
+            {!isAssistantOpen && (
+              <button
+                onClick={() => setIsAssistantOpen(true)}
+                className="w-8 h-full shrink-0 bg-[#18191c] hover:bg-[#22242a] border-r border-[#2d2e30] text-zinc-200 flex flex-col items-center justify-start pt-3 gap-2.5 transition-colors group"
+                title="Open Bloxd Studio AI Dock"
+                aria-label="Open Bloxd Studio AI Dock"
+              >
+                <span className="w-5 h-5 rounded bg-gradient-to-tr from-[#0078d4] to-[#06b6d4] flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform">
+                  <Sparkles className="w-3 h-3" />
+                </span>
+                <span className="text-[11px] font-semibold tracking-wide text-zinc-300 group-hover:text-white [writing-mode:vertical-rl] rotate-180">
+                  Bloxd Studio AI
+                </span>
+              </button>
+            )}
+
+            {hasOpenedAssistant && (
+              <Suspense
+                fallback={
+                  isAssistantOpen ? (
+                    <aside className="w-[340px] lg:w-[376px] h-full shrink-0 border-r border-[#2d2e30] bg-[#131314] text-zinc-400 text-xs flex items-center justify-center">
+                      Loading Bloxd Studio AI...
+                    </aside>
+                  ) : null
+                }
+              >
+                <AIAssistantPanel
+                  isOpen={isAssistantOpen}
+                  onClose={() => setIsAssistantOpen(false)}
+                  worldName={worldName}
+                  setWorldName={setWorldName}
+                  voxelsCount={voxels.size}
+                  worldDimensions={worldDimensions}
+                  skyPreset={skyPreset}
+                  activeBlockId={activeBlockId}
+                  activeTool={activeTool}
+                  hoverCoord={hoverCoord}
+                  hoverBlockId={hoverBlockId}
+                  spawnPoint={spawnPoint}
+                  folders={folders}
+                  scripts={scripts}
+                  activeScript={activeScript}
+                  recentErrors={runtimeErrors}
+                  onClearErrors={() => setRuntimeErrors([])}
+                  onApplyVoxelActions={handleApplyAIActions}
+                  onAddScript={(name, code, folderId) => handleAddScript(name, folderId, code)}
+                  onUpdateScript={handleUpdateScript}
+                  onAddFolder={handleAddFolder}
+                />
+              </Suspense>
+            )}
+          </>
+        )}
+
+        {/* Main Center Area */}
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white">
+          {/* Roblox Studio Document Tabs Bar (Place1 + open Script tabs) */}
+          {!isPlaying && (
+            <div className="h-7 bg-[#eceef2] border-b border-[#d4d4d8] flex items-center px-1 gap-0.5 overflow-x-auto shrink-0">
+              {/* Place1 Tab */}
+              <button
+                onClick={handleSwitchToPlace}
+                className={`h-full px-3 flex items-center gap-1.5 text-xs border-r border-[#d4d4d8] transition-colors shrink-0 ${
+                  activeDocumentTab === 'place'
+                    ? 'bg-white text-[#111827] font-medium border-t-2 border-t-[#0078d4]'
+                    : 'bg-[#e5e7eb]/70 text-[#4b5563] hover:bg-[#f3f4f6]'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5 text-[#0284c7]" />
+                <span>{worldName}</span>
+              </button>
+
+              {/* Open Script Document Tabs */}
+              {openScripts.map((script) => {
+                const isActive = activeDocumentTab === script.id;
+                const displayName = script.name.replace(/\.(js|ts)$/i, '');
+                return (
+                  <div
+                    key={script.id}
+                    className={`h-full flex items-center border-r border-[#d4d4d8] transition-colors shrink-0 group ${
+                      isActive
+                        ? 'bg-white text-[#111827] font-medium border-t-2 border-t-[#0078d4]'
+                        : 'bg-[#e5e7eb]/70 text-[#4b5563] hover:bg-[#f3f4f6]'
+                    }`}
+                  >
+                    <button
+                      onClick={() => handleSelectScript(script)}
+                      className="h-full pl-3 pr-1.5 flex items-center gap-1.5 text-xs"
+                    >
+                      <i className="fa-solid fa-scroll text-emerald-600 text-[11px]" />
+                      <span>{displayName}</span>
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCloseScriptTab(script.id);
+                      }}
+                      className="mr-1.5 p-0.5 rounded hover:bg-[#d1d5db] text-[#6b7280] hover:text-[#111827]"
+                      title={`Close ${displayName}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Active Workspace Canvas: Either Full-Area Script Editor OR 3D Viewport + Block Palette */}
+          {activeScript && !isPlaying ? (
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center bg-white text-xs text-[#6b7280]">
+                  Loading script editor...
+                </div>
+              }
+            >
+              <ScriptEditorPane
+                script={activeScript}
+                onChangeCode={handleChangeScriptCode}
+                controllerRef={scriptEditorControllerRef}
+              />
+            </Suspense>
+          ) : (
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <main className="flex-1 h-full relative overflow-hidden bg-slate-950">
+                <Viewport3D
+                  key={texturePackVersion}
+                  voxels={voxels}
+                  scripts={scripts}
+                  worldName={worldName}
+                  onModifyVoxels={handleModifyVoxels}
+                  activeBlockId={activeBlockId}
+                  setActiveBlockId={setActiveBlockId}
+                  activeTool={activeTool}
+                  cameraMode={cameraMode}
+                  skyPreset={skyPreset}
+                  showGrid={showGrid}
+                  spawnPoint={spawnPoint}
+                  isPlaying={isPlaying}
+                  onStopPlay={() => setIsPlaying(false)}
+                  sphereRadius={sphereRadius}
+                  wallHeight={wallHeight}
+                  setHoverCoord={setHoverCoord}
+                  setHoverBlockId={setHoverBlockId}
+                  onRuntimeLog={handleRuntimeLog}
+                />
+              </main>
+
+              {/* Bottom Block Palette & 1-9 Hotbar inside Place1 column */}
+              {!isPlaying && (
+                <PaletteBar
+                  activeBlockId={activeBlockId}
+                  onSelectBlock={(id) => setActiveBlockId(id)}
+                  hotbar={hotbar}
+                  setHotbarSlot={(idx, id) => {
+                    const next = [...hotbar];
+                    next[idx] = id;
+                    setHotbar(next);
+                  }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right Dock: Stacked Explorer (Top) + Properties (Bottom) like Roblox Studio */}
+        {!isPlaying && (showExplorer || showProperties) && (
+          <aside className="w-72 flex flex-col border-l border-[#d4d4d8] bg-white shrink-0 overflow-hidden">
+            {showExplorer && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <ExplorerPanel
+                  voxels={voxels}
+                  spawnPoint={spawnPoint}
+                  setSpawnPoint={setSpawnPoint}
+                  showGrid={showGrid}
+                  setShowGrid={setShowGrid}
+                  skyPreset={skyPreset}
+                  onFocusCoordinates={(coord) => {
+                    setSpawnPoint(coord);
+                    handleSwitchToPlace();
+                  }}
+                  onSelectBlockType={(blockId) => {
+                    setActiveBlockId(blockId);
+                    handleSwitchToPlace();
+                  }}
+                  worldDimensions={worldDimensions}
+                  folders={folders}
+                  scripts={scripts}
+                  activeScriptId={activeScript?.id || null}
+                  selectedBlockId={activeBlockId}
+                  onAddFolder={handleAddFolder}
+                  onDeleteFolder={handleDeleteFolder}
+                  onAddScript={(name, fId, opts) => handleAddScript(name, fId, opts)}
+                  onSelectScript={handleSelectScript}
+                  onToggleScript={handleToggleScript}
+                  onDeleteScript={handleDeleteScript}
+                />
+              </div>
+            )}
+
+            {showProperties && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <PropertiesPanel
+                  activeBlockId={activeBlockId}
+                  activeTool={activeTool}
+                  sphereRadius={sphereRadius}
+                  setSphereRadius={setSphereRadius}
+                  wallHeight={wallHeight}
+                  setWallHeight={setWallHeight}
+                  skyPreset={skyPreset}
+                  setSkyPreset={setSkyPreset}
+                  hoverCoord={hoverCoord}
+                  hoverBlockId={hoverBlockId}
+                  activeScript={activeScript}
+                  folders={folders}
+                  onUpdateScript={handleUpdateScript}
+                />
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom Roblox Studio Status / Output Bar */}
+      <footer className="h-6 bg-[#f3f4f6] border-t border-[#d4d4d8] px-3 flex items-center justify-between text-[11px] text-[#4b5563] shrink-0">
+        <div className="flex items-center gap-3 truncate">
+          <span>
+            {statusMessage
+              ? statusMessage
+              : activeScript
+              ? `Editing Script: ${activeScript.name.replace(/\.(js|ts)$/i, '')}`
+              : `${worldName} — ${voxels.size} voxels`}
+          </span>
+        </div>
+        <div className="flex items-center gap-3 text-[10px] text-[#6b7280] font-mono shrink-0">
+          <span>{scripts.length} scripts</span>
+          <span>.bx ready</span>
+        </div>
+      </footer>
+
+      {/* Lazy-Mounted Modals & Dialogs (only loaded when opened to prevent startup request bursts) */}
+      {isPrefabsOpen && (
+        <Suspense fallback={null}>
+          <LazyToolboxModal
+            isOpen={isPrefabsOpen}
+            onClose={() => setIsPrefabsOpen(false)}
+            onInsertPrefab={handleInsertPrefab}
+          />
+        </Suspense>
+      )}
+
+      {isExportOpen && (
+        <Suspense fallback={null}>
+          <ExportModal
+            isOpen={isExportOpen}
+            onClose={() => setIsExportOpen(false)}
+            voxels={voxels}
+            worldName={worldName}
+            spawnPoint={spawnPoint}
+            skyPreset={skyPreset}
+            folders={folders}
+            scripts={scripts}
+            initialTab={exportInitialTab}
+          />
+        </Suspense>
+      )}
+
+      {isCommunityOpen && (
+        <Suspense fallback={null}>
+          <CommunityModal
+            isOpen={isCommunityOpen}
+            onClose={() => setIsCommunityOpen(false)}
+            onLoadCommunityWorld={handleLoadCommunityWorld}
+          />
+        </Suspense>
+      )}
+
+      {isSettingsOpen && (
+        <Suspense fallback={null}>
+          <WorldSettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            worldName={worldName}
+            setWorldName={setWorldName}
+            spawnPoint={spawnPoint}
+            setSpawnPoint={setSpawnPoint}
+            skyPreset={skyPreset}
+            setSkyPreset={setSkyPreset}
+            gridSize={gridSize}
+            setGridSize={setGridSize}
+          />
+        </Suspense>
+      )}
+
+      {/* Desktop App Download Modal (Windows / macOS / Linux) */}
+      {isDesktopDownloadOpen && (
+        <Suspense fallback={null}>
+          <DesktopDownloadModal
+            isOpen={isDesktopDownloadOpen}
+            onClose={() => setIsDesktopDownloadOpen(false)}
+            initialPlatform={downloadPlatform}
+          />
+        </Suspense>
+      )}
+
+      {/* Texture Pack Manager Modal */}
+      {isTexturePackOpen && (
+        <Suspense fallback={null}>
+          <TexturePackModal
+            isOpen={isTexturePackOpen}
+            onClose={() => setIsTexturePackOpen(false)}
+            onTexturePackChanged={() => setTexturePackVersion((v) => v + 1)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
