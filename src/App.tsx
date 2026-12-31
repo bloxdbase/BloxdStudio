@@ -12,11 +12,24 @@ import {
   StudioScript,
 } from './types/bloxd';
 import { BLOXD_PREFABS } from './data/prefabs';
-import { INITIAL_FOLDERS, INITIAL_SCRIPTS } from './data/starterScripts';
-import { makeCoordKey } from './utils/schematicUtils';
+import {
+  BLANK_BASEPLATE_SCRIPTS,
+  INITIAL_FOLDERS,
+  INITIAL_SCRIPTS,
+} from './data/starterScripts';
+import { makeCoordKey, parseCoordKey } from './utils/schematicUtils';
 import { parseBxExport } from './utils/bxFormat';
+import {
+  ConvertedModelResult,
+  LoadedExternalModel,
+  isExternalModelFileName,
+  loadExternalModelFile,
+} from './utils/modelImporter';
 
 import { TopRibbon, RibbonTabType } from './components/studio/TopRibbon';
+import { StudioHomePage } from './components/studio/StudioHomePage';
+import { AccountModal } from './components/studio/AccountModal';
+import { ModelImportModal, ModelPlaceMode } from './components/studio/ModelImportModal';
 import { Viewport3D } from './components/studio/Viewport3D';
 import { PaletteBar } from './components/studio/PaletteBar';
 import { ExplorerPanel, ExplorerAddScriptOptions } from './components/studio/ExplorerPanel';
@@ -51,12 +64,36 @@ const DesktopDownloadModal = lazy(() =>
     default: m.DesktopDownloadModal,
   }))
 );
-import { getTexturePack, preloadAllBloxdyTextures } from './utils/bloxdyTextures';
+import { getActiveTexturePackLabel, preloadAllBloxdyTextures } from './utils/bloxdyTextures';
+import { type ShaderPackConfig } from './utils/packImporter';
+import {
+  RecentPlaceSummary,
+  deleteRecentPlace,
+  loadRecentPlacePayload,
+  loadRecentPlaces,
+  saveRecentPlace,
+} from './utils/recentPlaces';
+import {
+  BloxdAccount,
+  clearStoredBloxdAccount,
+  loadStoredBloxdAccount,
+  saveStoredBloxdAccount,
+} from './utils/bloxdAccount';
 import { ScriptChatMessage, runScriptOnPlace1 } from './utils/bloxdScriptRuntime';
 import { AssistantErrorEntry } from './utils/assistantHelpers';
 import { Sparkles, Box, X } from 'lucide-react';
 
 export default function App() {
+  // Bloxd.io Account (verified directly by username lookup — no Google sign-in)
+  const [account, setAccount] = useState<BloxdAccount | null>(() => loadStoredBloxdAccount());
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
+
+  // Start Page (Roblox Studio-style homepage) & Local Recent Places
+  const [showHomePage, setShowHomePage] = useState(true);
+  const [hasActiveSession, setHasActiveSession] = useState(false);
+  const [currentPlaceId, setCurrentPlaceId] = useState<string>(() => `place_${Date.now()}`);
+  const [currentTemplateId, setCurrentTemplateId] = useState<string | undefined>(undefined);
+  const [recentPlaces, setRecentPlaces] = useState<RecentPlaceSummary[]>(() => loadRecentPlaces());
   // World State (starts with an empty Place1 world; load prefabs via Toolbox or ask AI with blueprints)
   const [worldName, setWorldName] = useState('Place1');
   const [voxels, setVoxels] = useState<VoxelMap>(() => new Map());
@@ -123,6 +160,9 @@ export default function App() {
   const [isDesktopDownloadOpen, setIsDesktopDownloadOpen] = useState(false);
   const [downloadPlatform, setDownloadPlatform] = useState<DesktopPlatformKey>('windows');
   const [texturePackVersion, setTexturePackVersion] = useState(0);
+  const [shaderPack, setShaderPack] = useState<ShaderPackConfig | null>(null);
+  const [pendingModel, setPendingModel] = useState<LoadedExternalModel | null>(null);
+  const [isDraggingModel, setIsDraggingModel] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [runtimeErrors, setRuntimeErrors] = useState<AssistantErrorEntry[]>([]);
 
@@ -153,6 +193,21 @@ export default function App() {
   // Preload starter grass texture on initial mount; other block textures load on demand
   useEffect(() => {
     preloadAllBloxdyTextures();
+  }, []);
+
+  // Bloxd.io Account Sign-In / Sign-Out handlers
+  const handleBloxdSignIn = useCallback((nextAccount: BloxdAccount) => {
+    saveStoredBloxdAccount(nextAccount);
+    setAccount(nextAccount);
+    setStatusMessage(`Signed in as ${nextAccount.username}`);
+    setTimeout(() => setStatusMessage(null), 3500);
+  }, []);
+
+  const handleBloxdSignOut = useCallback(() => {
+    clearStoredBloxdAccount();
+    setAccount(null);
+    setStatusMessage('Signed out');
+    setTimeout(() => setStatusMessage(null), 3000);
   }, []);
 
   // Folder Operations
@@ -235,9 +290,12 @@ export default function App() {
   }, [ribbonTab]);
 
   const handleUpdateScript = useCallback((updated: StudioScript) => {
+    const isMain = updated.kind === 'index' || /^index(\.(js|ts))?$/i.test(updated.name.trim());
+    const ext = updated.language === 'typescript' ? '.ts' : '.js';
+    const baseName = updated.name.replace(/\.(js|ts)$/i, '');
     const cleanUpdated = {
       ...updated,
-      name: updated.name.replace(/\.(js|ts)$/i, ''),
+      name: isMain ? `${baseName || 'index'}${ext}` : baseName,
     };
     setScripts((prev) => prev.map((s) => (s.id === cleanUpdated.id ? cleanUpdated : s)));
   }, []);
@@ -469,14 +527,83 @@ export default function App() {
     setWorldName(name);
     setHistory([]);
     setHistoryIndex(-1);
+    setCurrentPlaceId(`place_${Date.now()}`);
+    setCurrentTemplateId(undefined);
+    setHasActiveSession(true);
+    setShowHomePage(false);
     setActiveDocumentTab('place');
     setRibbonTab('home');
   };
 
-  // Import .bx (or legacy .bloxdschem) file
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Open any supported 3D model file in the live Convert-to-Blocks modal
+  const openExternalModelFile = useCallback(async (file: File) => {
+    try {
+      setStatusMessage(`Loading 3D model ${file.name}...`);
+      const handle = await loadExternalModelFile(file);
+      setPendingModel((prev) => {
+        prev?.dispose();
+        return handle;
+      });
+      setStatusMessage(null);
+    } catch (err: any) {
+      setStatusMessage(`Import failed: ${err?.message || 'Unable to parse 3D model file'}`);
+      setTimeout(() => setStatusMessage(null), 6000);
+    }
+  }, []);
+
+  const handleCloseModelImport = useCallback(() => {
+    setPendingModel((prev) => {
+      prev?.dispose();
+      return null;
+    });
+  }, []);
+
+  const handleConfirmModelImport = useCallback(
+    (result: ConvertedModelResult, placeMode: ModelPlaceMode) => {
+      if (placeMode === 'replace') {
+        setVoxels(new Map(result.voxels));
+        setWorldName(result.name);
+        setHistory([]);
+        setHistoryIndex(-1);
+        setCurrentPlaceId(`place_${Date.now()}`);
+        setCurrentTemplateId(undefined);
+      } else {
+        const toAdd = new Map<string, { blockId: string }>();
+        for (const [key, data] of result.voxels) {
+          const { x, y, z } = parseCoordKey(key);
+          toAdd.set(
+            makeCoordKey(x + spawnPoint.x, y + Math.max(0, spawnPoint.y - 1), z + spawnPoint.z),
+            data
+          );
+        }
+        handleModifyVoxels(toAdd, new Map(), `Convert 3D model: ${result.name}`);
+      }
+      setHasActiveSession(true);
+      setShowHomePage(false);
+      setActiveDocumentTab('place');
+      setRibbonTab('home');
+      setPendingModel((prev) => {
+        prev?.dispose();
+        return null;
+      });
+      setStatusMessage(
+        `Converted ${result.name}${result.formatLabel} to ${result.voxels.size.toLocaleString()} blocks`
+      );
+      setTimeout(() => setStatusMessage(null), 4500);
+    },
+    [spawnPoint, handleModifyVoxels]
+  );
+
+  // Import .bx, .bloxdschem, .glb, .gltf, .obj, .stl, .ply, .fbx, or .rblx/.rbxlx/.rbxl file
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+
+    if (isExternalModelFileName(file.name)) {
+      await openExternalModelFile(file);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -498,10 +625,15 @@ export default function App() {
           setFolders(loadedFolders);
         }
         if (sourceFormat === 'bx' || loadedScripts.length > 0) {
-          const cleanScripts = loadedScripts.map((sc) => ({
-            ...sc,
-            name: sc.name.replace(/\.(js|ts)$/i, ''),
-          }));
+          const cleanScripts = loadedScripts.map((sc) => {
+            const isMain = sc.kind === 'index' || /^index(\.(js|ts))?$/i.test(sc.name.trim());
+            const ext = sc.language === 'typescript' ? '.ts' : '.js';
+            const base = sc.name.replace(/\.(js|ts)$/i, '');
+            return {
+              ...sc,
+              name: isMain ? `${base || 'index'}${ext}` : base,
+            };
+          });
           setScripts(cleanScripts);
           setOpenScriptIds([]);
           setActiveDocumentTab('place');
@@ -509,8 +641,12 @@ export default function App() {
         }
         setHistory([]);
         setHistoryIndex(-1);
-        const ext = sourceFormat === 'bx' ? '.bx' : '.bloxdschem';
-        setStatusMessage(`Loaded ${bx.name}${ext}`);
+        setCurrentPlaceId(`place_${Date.now()}`);
+        setCurrentTemplateId(undefined);
+        setHasActiveSession(true);
+        setShowHomePage(false);
+        const loadedExt = sourceFormat === 'bx' ? '.bx' : '.bloxdschem';
+        setStatusMessage(`Loaded ${bx.name}${loadedExt}`);
         setTimeout(() => setStatusMessage(null), 4000);
       } catch (err: any) {
         setStatusMessage(`Failed to parse file: ${err.message}`);
@@ -518,18 +654,150 @@ export default function App() {
       }
     };
     reader.readAsText(file);
-    e.target.value = '';
   };
 
-  // Clear or New World
+  // Persist current world into local Recent Places
+  const persistCurrentPlace = useCallback(
+    (overrideId?: string) => {
+      const idToSave = overrideId || currentPlaceId;
+      const updated = saveRecentPlace({
+        id: idToSave,
+        name: worldName,
+        voxels,
+        spawnPoint,
+        skyPreset,
+        folders,
+        scripts,
+        templateId: currentTemplateId,
+      });
+      setRecentPlaces(updated);
+    },
+    [currentPlaceId, worldName, voxels, spawnPoint, skyPreset, folders, scripts, currentTemplateId]
+  );
+
+  // Clear or New World (Blank Baseplate — only index.js, no extra folders or scripts)
   const handleNewWorld = () => {
+    const newId = `place_${Date.now()}`;
     setVoxels(new Map());
     setWorldName('Place1');
     setSpawnPoint({ x: 0, y: 1, z: 0 });
+    setSkyPreset('day');
+    setFolders([]);
+    setScripts(BLANK_BASEPLATE_SCRIPTS);
+    setOpenScriptIds([]);
     setHistory([]);
     setHistoryIndex(-1);
+    setCurrentPlaceId(newId);
+    setCurrentTemplateId(undefined);
+    setHasActiveSession(true);
+    setShowHomePage(false);
     setActiveDocumentTab('place');
     setRibbonTab('home');
+  };
+
+  // Launch a template from the Studio Homepage
+  const handleOpenTemplateFromHome = (prefab: PrefabItem) => {
+    const map: VoxelMap = new Map();
+    for (const v of prefab.voxels) {
+      map.set(makeCoordKey(v.x, v.y, v.z), { blockId: v.blockId });
+    }
+    const newId = `place_${Date.now()}`;
+    const nextSky: SkyPreset = prefab.id === 'cyber_arena' ? 'night' : 'day';
+    const nextSpawn: VoxelPosition = { x: 0, y: 1, z: 0 };
+
+    setVoxels(map);
+    setWorldName(prefab.name);
+    setSpawnPoint(nextSpawn);
+    setSkyPreset(nextSky);
+    setFolders(INITIAL_FOLDERS);
+    setScripts(INITIAL_SCRIPTS);
+    setOpenScriptIds([]);
+    setHistory([]);
+    setHistoryIndex(-1);
+    setCurrentPlaceId(newId);
+    setCurrentTemplateId(prefab.id);
+    setHasActiveSession(true);
+    setShowHomePage(false);
+    setActiveDocumentTab('place');
+    setRibbonTab('home');
+
+    const updated = saveRecentPlace({
+      id: newId,
+      name: prefab.name,
+      voxels: map,
+      spawnPoint: nextSpawn,
+      skyPreset: nextSky,
+      folders: INITIAL_FOLDERS,
+      scripts: INITIAL_SCRIPTS,
+      templateId: prefab.id,
+    });
+    setRecentPlaces(updated);
+  };
+
+  // Open a saved Recent Place
+  const handleOpenRecentPlace = (placeId: string) => {
+    const localPayload = loadRecentPlacePayload(placeId);
+    if (!localPayload) {
+      setStatusMessage('Saved place could not be loaded.');
+      setTimeout(() => setStatusMessage(null), 4000);
+      return;
+    }
+    const summary = recentPlaces.find((p) => p.id === placeId);
+    setVoxels(localPayload.voxels);
+    setWorldName(localPayload.bx.name);
+    setSpawnPoint(localPayload.bx.spawnPoint);
+    setSkyPreset(localPayload.bx.environment.skyPreset);
+    setFolders(
+      localPayload.scripts.length > 0 ? localPayload.folders : INITIAL_FOLDERS
+    );
+    setScripts(
+      localPayload.scripts.length > 0
+        ? localPayload.scripts.map((sc) => {
+            const isMain = sc.kind === 'index' || /^index(\.(js|ts))?$/i.test(sc.name.trim());
+            const ext = sc.language === 'typescript' ? '.ts' : '.js';
+            const base = sc.name.replace(/\.(js|ts)$/i, '');
+            return {
+              ...sc,
+              name: isMain ? `${base || 'index'}${ext}` : base,
+            };
+          })
+        : BLANK_BASEPLATE_SCRIPTS
+    );
+    setOpenScriptIds([]);
+    setHistory([]);
+    setHistoryIndex(-1);
+    setCurrentPlaceId(placeId);
+    setCurrentTemplateId(summary?.templateId);
+    setHasActiveSession(true);
+    setShowHomePage(false);
+    setActiveDocumentTab('place');
+    setRibbonTab('home');
+  };
+
+  // Delete a saved Recent Place
+  const handleDeleteRecentPlace = (placeId: string) => {
+    const updated = deleteRecentPlace(placeId);
+    setRecentPlaces(updated);
+  };
+
+  // Save current place snapshot & return to Homepage
+  const handleOpenHome = () => {
+    if (hasActiveSession) {
+      persistCurrentPlace();
+    }
+    setIsPlaying(false);
+    setShowHomePage(true);
+  };
+
+  // Explicit save button on Homepage
+  const handleSaveCurrentToRecent = () => {
+    persistCurrentPlace();
+    setStatusMessage(
+      account
+        ? `Saved ${worldName} for ${account.username}`
+        : `Saved ${worldName} to Recent Experiences`
+    );
+    setTimeout(() => setStatusMessage(null), 3500);
   };
 
   // Calculate World Bounding Dimensions
@@ -563,35 +831,99 @@ export default function App() {
     .filter((s): s is StudioScript => Boolean(s));
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#f2f3f5] text-[#1f2328] font-sans select-none">
-      {/* Hidden File Input for .bx / .bloxdschem Import */}
+    <div
+      className="flex flex-col h-screen w-screen overflow-hidden bg-[#121214] text-[#e2e8f0] font-sans select-none relative"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          if (!isDraggingModel) setIsDraggingModel(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setIsDraggingModel(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer?.files?.length) return;
+        e.preventDefault();
+        setIsDraggingModel(false);
+        const file = e.dataTransfer.files[0];
+        if (isExternalModelFileName(file.name)) {
+          void openExternalModelFile(file);
+        } else {
+          setStatusMessage('Drop a .glb, .gltf, .obj, .stl, .ply, .fbx, or .rblx 3D model to convert it to blocks.');
+          setTimeout(() => setStatusMessage(null), 4500);
+        }
+      }}
+    >
+      {/* Drag-and-drop overlay for 3D model -> blocks */}
+      {isDraggingModel && (
+        <div className="absolute inset-0 bg-[#0284c7]/25 backdrop-blur-[2px] border-2 border-dashed border-[#38bdf8] flex items-center justify-center z-[60] pointer-events-none">
+          <div className="bg-[#18181b]/95 border border-[#38bdf8] rounded-lg px-6 py-4 text-center shadow-2xl">
+            <Box className="w-8 h-8 text-[#38bdf8] mx-auto mb-2" />
+            <div className="text-sm font-semibold text-white">Drop 3D model to convert to blocks</div>
+            <div className="text-xs text-zinc-400 mt-0.5">
+              Supports .glb, .gltf, .obj, .stl, .ply, .fbx, .rblx
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden File Input for .bx, .bloxdschem, .glb, .gltf, .obj, .stl, .ply, .fbx, .rblx Import */}
       <input
         type="file"
         ref={fileInputRef}
         onChange={handleFileChange}
-        accept=".bx,.bloxdschem,.json"
+        accept=".bx,.bloxdschem,.json,.glb,.gltf,.obj,.stl,.ply,.fbx,.rblx,.rbxlx,.rbxl"
         className="hidden"
       />
 
-      {/* Top Ribbon & Menu Bar */}
-      <TopRibbon
-        worldName={worldName}
-        setWorldName={setWorldName}
-        activeTab={ribbonTab}
-        setActiveTab={setRibbonTab}
-        hasActiveScript={Boolean(activeScript)}
-        activeTool={activeTool}
-        setActiveTool={setActiveTool}
-        canUndo={historyIndex >= 0}
-        canRedo={historyIndex < history.length - 1}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onNewWorld={handleNewWorld}
-        onOpenImport={() => fileInputRef.current?.click()}
-        onOpenExport={() => {
-          setExportInitialTab('bx');
-          setIsExportOpen(true);
-        }}
+      {/* Roblox Studio-style Homepage OR Active 3D Studio Workspace */}
+      {showHomePage ? (
+        <StudioHomePage
+          activeWorldName={worldName}
+          activeBlockCount={voxels.size}
+          activeScriptCount={scripts.length}
+          hasActiveSession={hasActiveSession}
+          recentPlaces={recentPlaces}
+          onResumeEditor={() => setShowHomePage(false)}
+          onCreateBlankPlace={handleNewWorld}
+          onOpenTemplate={handleOpenTemplateFromHome}
+          onOpenRecentPlace={handleOpenRecentPlace}
+          onDeleteRecentPlace={handleDeleteRecentPlace}
+          onSaveCurrentToRecent={handleSaveCurrentToRecent}
+          onOpenImport={() => fileInputRef.current?.click()}
+          onOpenTexturePack={() => setIsTexturePackOpen(true)}
+          onOpenCommunity={() => setIsCommunityOpen(true)}
+          onOpenConverter={() => {
+            setExportInitialTab('convert');
+            setIsExportOpen(true);
+          }}
+          account={account}
+          onOpenAccount={() => setIsAccountOpen(true)}
+        />
+      ) : (
+        <>
+          {/* Top Ribbon & Menu Bar */}
+          <TopRibbon
+            worldName={worldName}
+            setWorldName={setWorldName}
+            activeTab={ribbonTab}
+            setActiveTab={setRibbonTab}
+            hasActiveScript={Boolean(activeScript)}
+            activeTool={activeTool}
+            setActiveTool={setActiveTool}
+            canUndo={historyIndex >= 0}
+            canRedo={historyIndex < history.length - 1}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onOpenHome={handleOpenHome}
+            onNewWorld={handleNewWorld}
+            onOpenImport={() => fileInputRef.current?.click()}
+            onOpenExport={() => {
+              setExportInitialTab('bx');
+              setIsExportOpen(true);
+            }}
         onOpenConverter={() => {
           setExportInitialTab('convert');
           setIsExportOpen(true);
@@ -624,7 +956,11 @@ export default function App() {
           setIsDesktopDownloadOpen(true);
         }}
         onOpenTexturePack={() => setIsTexturePackOpen(true)}
-        texturePackName={getTexturePack() === 'bloxdy_default' ? 'Bloxdy (GitHub)' : 'Procedural'}
+        texturePackName={
+          shaderPack
+            ? `${getActiveTexturePackLabel()} + ${shaderPack.name}`
+            : getActiveTexturePackLabel()
+        }
         onScriptFind={() => scriptEditorControllerRef.current?.toggleFind()}
         onScriptFormat={() => scriptEditorControllerRef.current?.formatCode()}
         onScriptToggleComment={() => scriptEditorControllerRef.current?.toggleComment()}
@@ -636,6 +972,8 @@ export default function App() {
         onCloseActiveScript={
           activeScript ? () => handleCloseScriptTab(activeScript.id) : undefined
         }
+        bloxdUsername={account?.username || null}
+        onOpenAccount={() => setIsAccountOpen(true)}
       />
 
       {/* Main Studio Workspace: Left Docked Bloxd Studio AI + Center Main Area (Place1 / Script Editor) + Right Stacked Docks */}
@@ -698,41 +1036,45 @@ export default function App() {
         )}
 
         {/* Main Center Area */}
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white">
-          {/* Roblox Studio Document Tabs Bar (Place1 + open Script tabs) */}
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#121214]">
+          {/* Bloxd Studio Document Tabs Bar (Place1 + open Script tabs) */}
           {!isPlaying && (
-            <div className="h-7 bg-[#eceef2] border-b border-[#d4d4d8] flex items-center px-1 gap-0.5 overflow-x-auto shrink-0">
+            <div className="h-7 bg-[#18181b] border-b border-[#27272a] flex items-center px-1 gap-0.5 overflow-x-auto shrink-0 select-none">
               {/* Place1 Tab */}
               <button
                 onClick={handleSwitchToPlace}
-                className={`h-full px-3 flex items-center gap-1.5 text-xs border-r border-[#d4d4d8] transition-colors shrink-0 ${
+                className={`h-full px-3 flex items-center gap-1.5 text-xs border-r border-[#27272a] transition-colors shrink-0 ${
                   activeDocumentTab === 'place'
-                    ? 'bg-white text-[#111827] font-medium border-t-2 border-t-[#0078d4]'
-                    : 'bg-[#e5e7eb]/70 text-[#4b5563] hover:bg-[#f3f4f6]'
+                    ? 'bg-[#121214] text-white font-medium border-t-2 border-t-[#0284c7]'
+                    : 'bg-[#18181b] text-zinc-400 hover:bg-[#202024] hover:text-zinc-200'
                 }`}
               >
-                <Box className="w-3.5 h-3.5 text-[#0284c7]" />
+                <Box className="w-3.5 h-3.5 text-[#38bdf8]" />
                 <span>{worldName}</span>
               </button>
 
               {/* Open Script Document Tabs */}
               {openScripts.map((script) => {
                 const isActive = activeDocumentTab === script.id;
-                const displayName = script.name.replace(/\.(js|ts)$/i, '');
+                const isMain =
+                  script.kind === 'index' || /^index(\.(js|ts))?$/i.test(script.name.trim());
+                const ext = script.language === 'typescript' ? '.ts' : '.js';
+                const baseName = script.name.replace(/\.(js|ts)$/i, '');
+                const displayName = isMain ? `${baseName || 'index'}${ext}` : baseName;
                 return (
                   <div
                     key={script.id}
-                    className={`h-full flex items-center border-r border-[#d4d4d8] transition-colors shrink-0 group ${
+                    className={`h-full flex items-center border-r border-[#27272a] transition-colors shrink-0 group ${
                       isActive
-                        ? 'bg-white text-[#111827] font-medium border-t-2 border-t-[#0078d4]'
-                        : 'bg-[#e5e7eb]/70 text-[#4b5563] hover:bg-[#f3f4f6]'
+                        ? 'bg-[#121214] text-white font-medium border-t-2 border-t-[#0284c7]'
+                        : 'bg-[#18181b] text-zinc-400 hover:bg-[#202024] hover:text-zinc-200'
                     }`}
                   >
                     <button
                       onClick={() => handleSelectScript(script)}
                       className="h-full pl-3 pr-1.5 flex items-center gap-1.5 text-xs"
                     >
-                      <i className="fa-solid fa-scroll text-emerald-600 text-[11px]" />
+                      <i className="fa-solid fa-scroll text-emerald-400 text-[11px]" />
                       <span>{displayName}</span>
                     </button>
                     <button
@@ -740,7 +1082,7 @@ export default function App() {
                         e.stopPropagation();
                         handleCloseScriptTab(script.id);
                       }}
-                      className="mr-1.5 p-0.5 rounded hover:bg-[#d1d5db] text-[#6b7280] hover:text-[#111827]"
+                      className="mr-1.5 p-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white"
                       title={`Close ${displayName}`}
                     >
                       <X className="w-3 h-3" />
@@ -755,7 +1097,7 @@ export default function App() {
           {activeScript && !isPlaying ? (
             <Suspense
               fallback={
-                <div className="flex-1 flex items-center justify-center bg-white text-xs text-[#6b7280]">
+                <div className="flex-1 flex items-center justify-center bg-[#121214] text-xs text-zinc-400">
                   Loading script editor...
                 </div>
               }
@@ -789,6 +1131,7 @@ export default function App() {
                   setHoverCoord={setHoverCoord}
                   setHoverBlockId={setHoverBlockId}
                   onRuntimeLog={handleRuntimeLog}
+                  shaderPack={shaderPack}
                 />
               </main>
 
@@ -811,7 +1154,7 @@ export default function App() {
 
         {/* Right Dock: Stacked Explorer (Top) + Properties (Bottom) like Roblox Studio */}
         {!isPlaying && (showExplorer || showProperties) && (
-          <aside className="w-72 flex flex-col border-l border-[#d4d4d8] bg-white shrink-0 overflow-hidden">
+          <aside className="w-72 flex flex-col border-l border-[#27272a] bg-[#121214] shrink-0 overflow-hidden">
             {showExplorer && (
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 <ExplorerPanel
@@ -867,22 +1210,31 @@ export default function App() {
         )}
       </div>
 
-      {/* Bottom Roblox Studio Status / Output Bar */}
-      <footer className="h-6 bg-[#f3f4f6] border-t border-[#d4d4d8] px-3 flex items-center justify-between text-[11px] text-[#4b5563] shrink-0">
+      {/* Bottom Bloxd Studio Status / Output Bar */}
+      <footer className="h-6 bg-[#18181b] border-t border-[#27272a] px-3 flex items-center justify-between text-[11px] text-zinc-400 shrink-0">
         <div className="flex items-center gap-3 truncate">
           <span>
             {statusMessage
               ? statusMessage
               : activeScript
-              ? `Editing Script: ${activeScript.name.replace(/\.(js|ts)$/i, '')}`
+              ? `Editing Script: ${
+                  activeScript.kind === 'index' ||
+                  /^index(\.(js|ts))?$/i.test(activeScript.name.trim())
+                    ? `${activeScript.name.replace(/\.(js|ts)$/i, '') || 'index'}${
+                        activeScript.language === 'typescript' ? '.ts' : '.js'
+                      }`
+                    : activeScript.name.replace(/\.(js|ts)$/i, '')
+                }`
               : `${worldName} — ${voxels.size} voxels`}
           </span>
         </div>
-        <div className="flex items-center gap-3 text-[10px] text-[#6b7280] font-mono shrink-0">
+        <div className="flex items-center gap-3 text-[10px] text-zinc-500 font-mono shrink-0">
           <span>{scripts.length} scripts</span>
-          <span>.bx ready</span>
+          <span>.bx / .glb / .obj / .stl / .fbx / .rblx</span>
         </div>
       </footer>
+        </>
+      )}
 
       {/* Lazy-Mounted Modals & Dialogs (only loaded when opened to prevent startup request bursts) */}
       {isPrefabsOpen && (
@@ -949,16 +1301,34 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Texture Pack Manager Modal */}
+      {/* Texture & Shader Pack Manager Modal */}
       {isTexturePackOpen && (
         <Suspense fallback={null}>
           <TexturePackModal
             isOpen={isTexturePackOpen}
             onClose={() => setIsTexturePackOpen(false)}
             onTexturePackChanged={() => setTexturePackVersion((v) => v + 1)}
+            activeShaderPack={shaderPack}
+            onShaderPackChanged={(pack) => setShaderPack(pack)}
           />
         </Suspense>
       )}
+
+      {/* 3D Model -> Bloxd.io Blocks Conversion Modal */}
+      <ModelImportModal
+        model={pendingModel}
+        onClose={handleCloseModelImport}
+        onConfirm={handleConfirmModelImport}
+      />
+
+      {/* Bloxd.io Account Modal (live username verification & profile lookup — no Google sign-in) */}
+      <AccountModal
+        isOpen={isAccountOpen}
+        onClose={() => setIsAccountOpen(false)}
+        account={account}
+        onSignIn={handleBloxdSignIn}
+        onSignOut={handleBloxdSignOut}
+      />
     </div>
   );
 }

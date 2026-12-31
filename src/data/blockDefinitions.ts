@@ -399,6 +399,16 @@ export const BLOXD_BLOCKS: BlockDefinition[] = [
     description: 'Official Bloxd parkour checkpoint block for saving spawn progress.',
   },
   {
+    id: 'generator_spawn_red',
+    name: 'Generator Spawn Block (Red)',
+    category: 'interactive',
+    color: '#dc2626',
+    textureType: 'generator_spawn_red',
+    emissive: '#ef4444',
+    emissiveIntensity: 0.35,
+    description: 'Official Bloxd.io Generator Spawn Block (Red) from bloxd.io/docs/block-names.',
+  },
+  {
     id: 'ice',
     name: 'Ice',
     category: 'interactive',

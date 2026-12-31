@@ -331,10 +331,243 @@ onPurchasePromptClosed = (playerId, promptId, outcome) => {
     language: 'javascript',
     description: 'Exports into shop.js using api.createShopItem(categoryKey, itemKey, item)',
     iconClass: 'fa-solid fa-store',
-    iconColor: 'text-teal-600',
+    iconColor: 'text-teal-400',
     defaultShopItem: { ...DEFAULT_SHOP_ITEM_PARAMS },
     defaultCode: (_name, categoryKey = 'General') =>
       buildShopItemCode(categoryKey, DEFAULT_SHOP_ITEM_PARAMS),
+  },
+
+  // --- UI Category (Client Options) ---
+  {
+    kind: 'ui_custom_buttons',
+    label: 'Custom Buttons (Left GUI)',
+    defaultName: 'CustomButtons',
+    language: 'javascript',
+    description: 'Left-side GUI buttons via api.setClientOption(playerId, "customButtons", ...)',
+    iconClass: 'fa-solid fa-table-cells-large',
+    iconColor: 'text-sky-400',
+    defaultCode: () => `// UI: Custom Buttons (Left GUI) — Client Option
+// Uses verified Bloxd.io GameApi: customButtons + onPlayerPressedButton / onPlayerReleasedButton
+const LEFT_GUI_BUTTONS = [
+  {
+    id: "shop_btn",
+    icon: "store",
+    keycode: "KeyB",
+    description: "Open Shop",
+  },
+  {
+    id: "dash_btn",
+    icon: "bolt",
+    keycode: "KeyR",
+    description: "Dash Ability",
+  },
+];
+
+onPlayerJoin = (playerId) => {
+  api.setClientOption(playerId, "customButtons", LEFT_GUI_BUTTONS);
+};
+
+onPlayerPressedButton = (playerId, buttonId) => {
+  if (buttonId === "shop_btn") {
+    api.sendMessage(playerId, "Shop button pressed!", { color: "aqua" });
+  } else if (buttonId === "dash_btn") {
+    api.sendFlyingMiddleMessage(playerId, "Dash!", 2, 800);
+  }
+};
+
+onPlayerReleasedButton = (playerId, buttonId) => {
+  // Handle release if needed
+};
+`,
+  },
+  {
+    kind: 'ui_middle_text_upper',
+    label: 'Middle Text Upper',
+    defaultName: 'MiddleTextUpper',
+    language: 'javascript',
+    description: 'Upper center HUD text via api.setClientOption(playerId, "middleTextUpper", ...)',
+    iconClass: 'fa-solid fa-align-center',
+    iconColor: 'text-cyan-400',
+    defaultCode: () => `// UI: Middle Text Upper — Client Option
+onPlayerJoin = (playerId) => {
+  api.setClientOption(playerId, "middleTextUpper", [
+    { str: "ROUND 1", style: { color: "#38bdf8", fontWeight: "bold", fontSize: "24px" } },
+  ]);
+};
+`,
+  },
+  {
+    kind: 'ui_middle_text_top',
+    label: 'Middle Text Top',
+    defaultName: 'MiddleTextTop',
+    language: 'javascript',
+    description: 'Top-center HUD text via api.setClientOption(playerId, "middleTextTop", ...)',
+    iconClass: 'fa-solid fa-window-maximize',
+    iconColor: 'text-indigo-400',
+    defaultCode: () => `// UI: Middle Text Top — Client Option (level with FPS / coordinates bar)
+onPlayerJoin = (playerId) => {
+  api.setClientOption(playerId, "middleTextTop", [
+    { str: "WELCOME TO PLACE1", style: { color: "#ffffff", fontWeight: "bold" } },
+  ]);
+};
+`,
+  },
+  {
+    kind: 'ui_middle_text_lower',
+    label: 'Middle Text Lower',
+    defaultName: 'MiddleTextLower',
+    language: 'javascript',
+    description: 'Lower-center HUD text via api.setClientOption(playerId, "middleTextLower", ...)',
+    iconClass: 'fa-solid fa-minus',
+    iconColor: 'text-blue-400',
+    defaultCode: () => `// UI: Middle Text Lower — Client Option
+onPlayerJoin = (playerId) => {
+  api.setClientOption(playerId, "middleTextLower", [
+    { str: "Objective: Reach the finish!", style: { color: "#fde047", fontSize: "16px" } },
+  ]);
+};
+`,
+  },
+  {
+    kind: 'ui_right_info_text',
+    label: 'Right Info Text',
+    defaultName: 'RightInfoText',
+    language: 'javascript',
+    description: 'Right-side info panel via api.setClientOption(playerId, "RightInfoText", ...)',
+    iconClass: 'fa-solid fa-align-right',
+    iconColor: 'text-emerald-400',
+    defaultCode: () => `// UI: Right Info Text — Client Option (note capital R in Bloxd.io GameApi)
+onPlayerJoin = (playerId) => {
+  api.setClientOption(playerId, "RightInfoText", [
+    { str: "SCOREBOARD\\n", style: { color: "#38bdf8", fontWeight: "bold" } },
+    { str: "Coins: 0\\n", style: { color: "#facc15" } },
+    { str: "Stage: 1", style: { color: "#a1a1aa" } },
+  ]);
+};
+`,
+  },
+
+  // --- Entity Setting Category ---
+  {
+    kind: 'entity_name_tag_info',
+    label: 'NameTagInfo',
+    defaultName: 'NameTagInfo',
+    language: 'javascript',
+    description: 'Customize entity nametag via nameTagInfo (OtherEntitySettings)',
+    iconClass: 'fa-solid fa-id-badge',
+    iconColor: 'text-violet-400',
+    defaultCode: () => `// Entity Setting: nameTagInfo
+// Uses official Bloxd.io NameTagInfo fields
+onPlayerJoin = (playerId) => {
+  api.setTargetedPlayerSettingForEveryone(playerId, "nameTagInfo", {
+    backgroundColor: "rgba(18, 18, 20, 0.85)",
+    content: [
+      { str: api.getEntityName(playerId), style: { color: "#ffffff", fontWeight: "bold" } },
+    ],
+    subtitle: [
+      { str: "Builder", style: { color: "#38bdf8" } },
+    ],
+    subtitleBackgroundColor: "rgba(2, 132, 199, 0.35)",
+    minLighting: 0.7,
+    healthbar: {
+      display: "onDamage",
+    },
+  });
+};
+`,
+  },
+  {
+    kind: 'entity_interact_bool',
+    label: 'Interact (boolean)',
+    defaultName: 'EntityInteractable',
+    language: 'javascript',
+    description: 'Enable or disable interaction via interactable (boolean)',
+    iconClass: 'fa-solid fa-toggle-on',
+    iconColor: 'text-amber-400',
+    defaultCode: () => `// Entity Setting: interactable (boolean)
+// Replace targetEntityId with a real player, mob, or mesh entityId
+onPlayerAltAction = (playerId, x, y, z, block, targetEId) => {
+  if (!targetEId) return;
+  const isInteractable = true;
+  api.setOtherEntitySetting(playerId, targetEId, "interactable", isInteractable);
+  // Or for everyone:
+  // api.setTargetedPlayerSettingForEveryone(targetEId, "interactable", isInteractable);
+};
+`,
+  },
+  {
+    kind: 'entity_interact_prompt',
+    label: 'Interact (interactionPrompt)',
+    defaultName: 'InteractionPrompt',
+    language: 'javascript',
+    description: 'Set prompt text via interactionPrompt (OtherEntitySettings)',
+    iconClass: 'fa-solid fa-hand-pointer',
+    iconColor: 'text-orange-400',
+    defaultCode: () => `// Entity Setting: interactionPrompt
+// Replace targetEntityId with a real player, mob, or mesh entityId
+onPlayerAltAction = (playerId, x, y, z, block, targetEId) => {
+  if (!targetEId) return;
+  api.setTargetedPlayerSettingForEveryone(targetEId, "interactable", true);
+  api.setTargetedPlayerSettingForEveryone(targetEId, "interactionPrompt", [
+    { str: "Interact", style: { color: "#38bdf8", fontWeight: "bold" } },
+  ]);
+  api.sendFlyingMiddleMessage(playerId, "Interacted with " + block + "!", 2, 1200);
+};
+`,
+  },
+
+  // --- Alt Action Category ---
+  {
+    kind: 'alt_on_player_click',
+    label: 'onPlayerClick',
+    defaultName: 'OnPlayerClick',
+    language: 'javascript',
+    description: 'Official Bloxd.io onPlayerClick callback',
+    iconClass: 'fa-solid fa-computer-mouse',
+    iconColor: 'text-rose-400',
+    defaultCode: () => `// Alt Action: onPlayerClick
+onPlayerClick = (playerId, wasAltClick, x, y, z, block, targetEId) => {
+  const clickType = wasAltClick ? "Alt-clicked" : "Clicked";
+  api.sendMessage(playerId, clickType + " " + block + " at (" + x + ", " + y + ", " + z + ")", {
+    color: "aqua",
+  });
+};
+`,
+  },
+  {
+    kind: 'alt_on_player_alt_action',
+    label: 'onPlayerAltAction',
+    defaultName: 'OnPlayerAltAction',
+    language: 'javascript',
+    description: 'Official Bloxd.io onPlayerAltAction callback',
+    iconClass: 'fa-solid fa-bolt',
+    iconColor: 'text-yellow-400',
+    defaultCode: () => `// Alt Action: onPlayerAltAction
+onPlayerAltAction = (playerId, x, y, z, block, targetEId) => {
+  api.sendFlyingMiddleMessage(playerId, "Alt Action on " + block + "!", 2, 1200);
+  if (targetEId) {
+    api.setTargetedPlayerSettingForEveryone(targetEId, "interactionPrompt", "Activated!");
+  }
+};
+`,
+  },
+  {
+    kind: 'alt_on_player_attempt_alt_action',
+    label: 'onPlayerAttemptAltAction',
+    defaultName: 'OnPlayerAttemptAltAction',
+    language: 'javascript',
+    description: 'Official Bloxd.io onPlayerAttemptAltAction callback (return "preventAction" to cancel)',
+    iconClass: 'fa-solid fa-shield-halved',
+    iconColor: 'text-pink-400',
+    defaultCode: () => `// Alt Action: onPlayerAttemptAltAction
+// Return "preventAction" to cancel the default alt action
+onPlayerAttemptAltAction = (playerId, x, y, z, block, targetEId) => {
+  if (block === "Chest") {
+    api.sendMessage(playerId, "That chest is locked!", { color: "red" });
+    return "preventAction";
+  }
+};
+`,
   },
 ];
 

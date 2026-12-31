@@ -48,29 +48,29 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     : `Properties - Part "${activeDef.name}"`;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-white text-[#1f2328] text-xs select-none overflow-hidden border-t border-[#d4d4d8]">
-      {/* Roblox Studio Properties Title Bar */}
-      <div className="px-2.5 py-1.5 border-b border-[#d4d4d8] flex items-center justify-between bg-[#f3f4f6] font-semibold text-[#1f2328] shrink-0">
+    <div className="flex flex-col flex-1 min-h-0 bg-[#121214] text-[#e2e8f0] text-xs select-none overflow-hidden border-t border-[#27272a]">
+      {/* Bloxd Studio Properties Title Bar */}
+      <div className="px-2.5 py-1.5 border-b border-[#27272a] flex items-center justify-between bg-[#18181b] font-semibold text-white shrink-0">
         <span className="truncate text-[12px] tracking-tight" title={headerTitle}>
           {headerTitle}
         </span>
       </div>
 
       {/* Filter Properties Bar */}
-      <div className="px-2 py-1.5 border-b border-[#e5e7eb] bg-[#fafafa] shrink-0">
+      <div className="px-2 py-1.5 border-b border-[#27272a] bg-[#151518] shrink-0">
         <div className="relative flex items-center">
-          <Search className="w-3 h-3 absolute left-2 text-[#6b7280]" />
+          <Search className="w-3 h-3 absolute left-2 text-zinc-400" />
           <input
             type="text"
             value={filterProps}
             onChange={(e) => setFilterProps(e.target.value)}
             placeholder="Filter Properties"
-            className="w-full bg-white border border-[#d4d4d8] rounded pl-6 pr-6 py-0.5 text-[11px] text-[#1f2328] placeholder-[#9ca3af] outline-none focus:border-[#0078d4]"
+            className="w-full bg-[#18181b] border border-[#3f3f46] rounded pl-6 pr-6 py-0.5 text-[11px] text-white placeholder-zinc-500 outline-none focus:border-[#0284c7]"
           />
           {filterProps && (
             <button
               onClick={() => setFilterProps('')}
-              className="absolute right-1.5 text-[#6b7280] hover:text-[#111827]"
+              className="absolute right-1.5 text-zinc-400 hover:text-white"
             >
               <X className="w-3 h-3" />
             </button>
@@ -79,24 +79,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       </div>
 
       {/* Properties Table Body */}
-      <div className="flex-1 overflow-y-auto bg-white text-[11px]">
+      <div className="flex-1 overflow-y-auto bg-[#121214] text-[11px]">
         {activeScript && onUpdateScript ? (
           <div>
             {/* Data Category */}
-            <div className="px-2 py-1 bg-[#f3f4f6] border-b border-[#e5e7eb] font-semibold text-[#374151]">
+            <div className="px-2 py-1 bg-[#18181b] border-b border-[#27272a] font-semibold text-zinc-200">
               ▼ Data
             </div>
 
             {matchesFilter('ClassName') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">ClassName</span>
-                <span className="font-mono text-[#6b7280]">Script</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">ClassName</span>
+                <span className="font-mono text-zinc-300">Script</span>
               </div>
             )}
 
             {matchesFilter('Name') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Name</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Name</span>
                 <input
                   type="text"
                   value={activeScript.name.replace(/\.js$/i, '')}
@@ -106,14 +106,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       name: e.target.value.replace(/\.js$/i, ''),
                     })
                   }
-                  className="bg-[#f8fafc] border border-[#cbd5e1] rounded px-1.5 py-0.5 text-[11px] text-[#111827] outline-none focus:border-[#0078d4] w-full"
+                  className="bg-[#18181b] border border-[#3f3f46] rounded px-1.5 py-0.5 text-[11px] text-white outline-none focus:border-[#0284c7] w-full"
                 />
               </div>
             )}
 
             {matchesFilter('Language') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Language</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Language</span>
                 <select
                   value={activeScript.language || 'javascript'}
                   onChange={(e) =>
@@ -308,16 +308,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         ) : (
           <div>
             {/* Appearance Category */}
-            <div className="px-2 py-1 bg-[#f3f4f6] border-b border-[#e5e7eb] font-semibold text-[#374151]">
+            <div className="px-2 py-1 bg-[#18181b] border-b border-[#27272a] font-semibold text-zinc-200">
               ▼ Appearance
             </div>
 
             {matchesFilter('Texture') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1.5 items-center">
-                <span className="text-[#4b5563]">Texture</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1.5 items-center">
+                <span className="text-zinc-400">Texture</span>
                 <div className="flex items-center gap-2">
                   <div
-                    className="w-6 h-6 rounded-xs border border-[#cbd5e1] overflow-hidden shrink-0"
+                    className="w-6 h-6 rounded-xs border border-zinc-700 overflow-hidden shrink-0"
                     style={{ backgroundColor: activeDef.color }}
                   >
                     <img
@@ -329,92 +329,92 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       }}
                     />
                   </div>
-                  <span className="text-[#111827] truncate font-medium">{activeDef.name}</span>
+                  <span className="text-white truncate font-medium">{activeDef.name}</span>
                 </div>
               </div>
             )}
 
             {matchesFilter('Color') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Color</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Color</span>
                 <div className="flex items-center gap-1.5">
                   <div
-                    className="w-3.5 h-3.5 rounded-xs border border-[#9ca3af]"
+                    className="w-3.5 h-3.5 rounded-xs border border-zinc-600"
                     style={{ backgroundColor: activeDef.color }}
                   />
-                  <span className="font-mono text-[#111827]">{activeDef.color}</span>
+                  <span className="font-mono text-zinc-200">{activeDef.color}</span>
                 </div>
               </div>
             )}
 
             {matchesFilter('Material') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Material</span>
-                <span className="capitalize text-[#111827]">{activeDef.category}</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Material</span>
+                <span className="capitalize text-zinc-200">{activeDef.category}</span>
               </div>
             )}
 
             {matchesFilter('Transparency') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Transparency</span>
-                <span className="font-mono text-[#111827]">
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Transparency</span>
+                <span className="font-mono text-zinc-200">
                   {activeDef.transparent ? (1 - (activeDef.opacity ?? 1)).toFixed(2) : '0'}
                 </span>
               </div>
             )}
 
             {matchesFilter('Luminance') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Luminance</span>
-                <span className="font-mono text-[#111827]">
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Luminance</span>
+                <span className="font-mono text-zinc-200">
                   {activeDef.emissive ? `${Math.round((activeDef.emissiveIntensity ?? 0) * 100)}%` : '0%'}
                 </span>
               </div>
             )}
 
             {/* Data Category */}
-            <div className="px-2 py-1 bg-[#f3f4f6] border-b border-[#e5e7eb] font-semibold text-[#374151]">
+            <div className="px-2 py-1 bg-[#18181b] border-b border-[#27272a] font-semibold text-zinc-200">
               ▼ Data
             </div>
 
             {matchesFilter('ClassName') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">ClassName</span>
-                <span className="font-mono text-[#6b7280]">VoxelPart</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">ClassName</span>
+                <span className="font-mono text-zinc-400">VoxelPart</span>
               </div>
             )}
 
             {matchesFilter('Name') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Name</span>
-                <span className="text-[#111827] truncate">{activeDef.id}</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Name</span>
+                <span className="text-white truncate">{activeDef.id}</span>
               </div>
             )}
 
             {matchesFilter('Parent') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Parent</span>
-                <span className="text-[#111827]">Workspace</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Parent</span>
+                <span className="text-white">Workspace</span>
               </div>
             )}
 
             {/* Transform / Tool Category */}
-            <div className="px-2 py-1 bg-[#f3f4f6] border-b border-[#e5e7eb] font-semibold text-[#374151]">
-              ▼ Transform & Tool
+            <div className="px-2 py-1 bg-[#18181b] border-b border-[#27272a] font-semibold text-zinc-200">
+              ▼ Transform &amp; Tool
             </div>
 
             {matchesFilter('ActiveTool') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">ActiveTool</span>
-                <span className="capitalize text-[#0078d4] font-medium">{activeTool.replace('_', ' ')}</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">ActiveTool</span>
+                <span className="capitalize text-[#38bdf8] font-medium">{activeTool.replace('_', ' ')}</span>
               </div>
             )}
 
             {(activeTool === 'sphere' || activeTool === 'cylinder') && (
-              <div className="px-2.5 py-1.5 border-b border-[#f1f5f9] space-y-1">
-                <div className="flex items-center justify-between text-[#4b5563]">
+              <div className="px-2.5 py-1.5 border-b border-[#27272a] space-y-1">
+                <div className="flex items-center justify-between text-zinc-400">
                   <span>Radius</span>
-                  <span className="font-mono text-[#111827]">{sphereRadius}</span>
+                  <span className="font-mono text-white">{sphereRadius}</span>
                 </div>
                 <input
                   type="range"
@@ -422,16 +422,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   max="12"
                   value={sphereRadius}
                   onChange={(e) => setSphereRadius(Number(e.target.value))}
-                  className="w-full accent-[#0078d4] cursor-pointer"
+                  className="w-full accent-[#0284c7] cursor-pointer"
                 />
               </div>
             )}
 
             {(activeTool === 'wall' || activeTool === 'hollow_box') && (
-              <div className="px-2.5 py-1.5 border-b border-[#f1f5f9] space-y-1">
-                <div className="flex items-center justify-between text-[#4b5563]">
+              <div className="px-2.5 py-1.5 border-b border-[#27272a] space-y-1">
+                <div className="flex items-center justify-between text-zinc-400">
                   <span>Height</span>
-                  <span className="font-mono text-[#111827]">{wallHeight}</span>
+                  <span className="font-mono text-white">{wallHeight}</span>
                 </div>
                 <input
                   type="range"
@@ -439,24 +439,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   max="10"
                   value={wallHeight}
                   onChange={(e) => setWallHeight(Number(e.target.value))}
-                  className="w-full accent-[#0078d4] cursor-pointer"
+                  className="w-full accent-[#0284c7] cursor-pointer"
                 />
               </div>
             )}
 
             {hoverCoord && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Position</span>
-                <span className="font-mono text-[#0078d4]">
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Position</span>
+                <span className="font-mono text-[#38bdf8]">
                   {hoverCoord.x}, {hoverCoord.y}, {hoverCoord.z}
                 </span>
               </div>
             )}
 
             {hoverDef && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Target</span>
-                <span className="text-[#111827] truncate">{hoverDef.name}</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Target</span>
+                <span className="text-white truncate">{hoverDef.name}</span>
               </div>
             )}
           </div>

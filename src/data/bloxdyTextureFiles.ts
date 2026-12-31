@@ -67,6 +67,11 @@ export const BLOXDY_FILE_MAP: Record<
     bottom: 'moonstone_explosive_top.png',
   },
   checkpoint: { all: 'checkpoint_block.png' },
+  generator_spawn_red: {
+    top: 'generator_spawn_block_red_top.png',
+    side: 'generator_spawn_block_red_side.png',
+    bottom: 'generator_spawn_block_red_top.png',
+  },
   jump_pad: { all: 'jump_pad.png' },
   strong_jump_pad: { all: 'jump_pad_strong.png' },
   landing_pad: { all: 'landing_pad.png' },

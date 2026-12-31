@@ -30,8 +30,11 @@ import {
   Monitor,
   Laptop,
   Terminal,
+  Home,
+  UserCircle2,
 } from 'lucide-react';
 import { ToolType, CameraMode, SkyPreset } from '../../types/bloxd';
+import { EXPLORER_CREATE_PRESETS } from '../../utils/shopHelper';
 
 export type RibbonTabType =
   | 'home'
@@ -55,6 +58,7 @@ interface TopRibbonProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  onOpenHome?: () => void;
   onNewWorld: () => void;
   onOpenImport: () => void;
   onOpenExport: () => void;
@@ -92,6 +96,8 @@ interface TopRibbonProps {
   onRunScriptOnPlace1?: () => void;
   onScriptAskAssistant?: () => void;
   onCloseActiveScript?: () => void;
+  bloxdUsername?: string | null;
+  onOpenAccount?: () => void;
 }
 
 const SCRIPT_TEMPLATES: Record<string, { title: string; code: string }> = {
@@ -414,6 +420,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
   canRedo,
   onUndo,
   onRedo,
+  onOpenHome,
   onNewWorld,
   onOpenImport,
   onOpenExport,
@@ -450,6 +457,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
   onRunScriptOnPlace1,
   onScriptAskAssistant,
   onCloseActiveScript,
+  bloxdUsername,
+  onOpenAccount,
 }) => {
   const [isEditingName, setIsEditingName] = useState(false);
 
@@ -465,15 +474,18 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
   ];
 
   return (
-    <header className="bg-[#f7f8fa] border-b border-[#d4d4d8] text-[#1f2328] select-none shrink-0 flex flex-col z-20">
-      {/* Upper Quick Access & Window Title Bar (Roblox Studio Style) */}
-      <div className="flex items-center justify-between px-3 py-1 bg-[#f0f2f5] border-b border-[#e2e4e8] text-xs">
+    <header className="bg-[#18181b] border-b border-[#27272a] text-[#e2e8f0] select-none shrink-0 flex flex-col z-20">
+      {/* Upper Quick Access & Window Title Bar */}
+      <div className="flex items-center justify-between px-3 py-1 bg-[#121214] border-b border-[#27272a] text-xs">
         {/* Left: Brand + Quick Access Icons + Place Title */}
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 pr-1">
-            <div
-              className="w-7 h-7 shrink-0 flex items-center justify-center"
-              title="Bloxd Studio"
+            <button
+              type="button"
+              onClick={onOpenHome}
+              className="w-7 h-7 shrink-0 flex items-center justify-center rounded hover:bg-[#27272a] transition-colors"
+              title="Bloxd Studio Home"
+              aria-label="Bloxd Studio Home"
             >
               <img
                 src="/assets/aistudio/bloxd_studio_logo_9c6320de.png"
@@ -481,38 +493,49 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 className="w-6 h-6 object-contain"
                 draggable={false}
               />
-            </div>
+            </button>
           </div>
 
           {/* Quick Access Toolbar */}
           <div className="flex items-center gap-0.5">
+            {onOpenHome && (
+              <button
+                type="button"
+                onClick={onOpenHome}
+                title="Start Page (Home)"
+                aria-label="Start Page (Home)"
+                className="p-1 hover:bg-[#27272a] text-zinc-300 hover:text-white rounded transition-colors"
+              >
+                <Home className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               onClick={onNewWorld}
               title="New Place"
-              className="p-1 hover:bg-[#e2e5ea] text-[#374151] rounded transition-colors"
+              className="p-1 hover:bg-[#27272a] text-zinc-300 hover:text-white rounded transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onOpenImport}
-              title="Open .bx or .bloxdschem file"
-              className="p-1 hover:bg-[#e2e5ea] text-[#374151] rounded transition-colors"
+              title="Import .bx, .bloxdschem, or 3D model (.glb, .gltf, .obj, .stl, .ply, .fbx, .rblx → blocks)"
+              className="p-1 hover:bg-[#27272a] text-zinc-300 hover:text-white rounded transition-colors"
             >
               <FolderOpen className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onOpenExport}
               title="Export .bx (BloxdStudio Export) & Converter"
-              className="p-1 hover:bg-[#e2e5ea] text-[#374151] rounded transition-colors"
+              className="p-1 hover:bg-[#27272a] text-zinc-300 hover:text-white rounded transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
             </button>
-            <div className="h-3.5 w-px bg-[#d4d4d8] mx-1" />
+            <div className="h-3.5 w-px bg-[#27272a] mx-1" />
             <button
               onClick={onUndo}
               disabled={!canUndo}
               title="Undo (Ctrl+Z)"
-              className="p-1 hover:bg-[#e2e5ea] disabled:opacity-30 text-[#374151] rounded transition-colors"
+              className="p-1 hover:bg-[#27272a] disabled:opacity-30 text-zinc-300 hover:text-white rounded transition-colors"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -520,11 +543,11 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
               onClick={onRedo}
               disabled={!canRedo}
               title="Redo (Ctrl+Y)"
-              className="p-1 hover:bg-[#e2e5ea] disabled:opacity-30 text-[#374151] rounded transition-colors"
+              className="p-1 hover:bg-[#27272a] disabled:opacity-30 text-zinc-300 hover:text-white rounded transition-colors"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
-            <div className="h-3.5 w-px bg-[#d4d4d8] mx-1" />
+            <div className="h-3.5 w-px bg-[#27272a] mx-1" />
             {isPlaying ? (
               <button
                 onMouseDown={(e) => e.preventDefault()}
@@ -533,7 +556,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   onTogglePlay();
                 }}
                 title="Stop Play Solo (ESC)"
-                className="p-1 hover:bg-rose-100 text-rose-600 rounded transition-colors"
+                className="p-1 hover:bg-rose-950/60 text-rose-400 rounded transition-colors"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
               </button>
@@ -545,14 +568,14 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   onTogglePlay();
                 }}
                 title="Play Solo"
-                className="p-1 hover:bg-blue-100 text-[#0078d4] rounded transition-colors"
+                className="p-1 hover:bg-sky-950/60 text-[#38bdf8] rounded transition-colors"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
               </button>
             )}
           </div>
 
-          <div className="h-3.5 w-px bg-[#d4d4d8] mx-1" />
+          <div className="h-3.5 w-px bg-[#27272a] mx-1" />
 
           {/* Place Title */}
           {isEditingName ? (
@@ -565,12 +588,12 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 if (e.key === 'Enter') setIsEditingName(false);
               }}
               onChange={(e) => setWorldName(e.target.value)}
-              className="bg-white border border-[#0078d4] rounded px-2 py-0.5 text-xs text-[#111827] outline-none w-44"
+              className="bg-[#18181b] border border-[#0284c7] rounded px-2 py-0.5 text-xs text-white outline-none w-44"
             />
           ) : (
             <button
               onClick={() => setIsEditingName(true)}
-              className="text-[#374151] hover:text-[#111827] hover:bg-[#e2e5ea] px-2 py-0.5 rounded transition-colors font-medium text-xs"
+              className="text-zinc-200 hover:text-white hover:bg-[#202024] px-2 py-0.5 rounded transition-colors font-medium text-xs"
               title="Click to rename place"
             >
               {worldName} - Bloxd Studio
@@ -578,14 +601,28 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           )}
         </div>
 
-        {/* Right Zone: Bloxd Studio AI Dock + Export */}
+        {/* Right Zone: Account + Bloxd Studio AI Dock + Export */}
         <div className="flex items-center gap-2">
+          {onOpenAccount && (
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              className="flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-medium bg-[#18181b] hover:bg-[#27272a] text-zinc-200 border border-[#3f3f46] transition-colors whitespace-nowrap"
+              title={bloxdUsername ? `Bloxd account: ${bloxdUsername}` : 'Sign in with Bloxd account'}
+            >
+              <UserCircle2 className="w-3.5 h-3.5 text-[#38bdf8]" />
+              <span className="max-w-[120px] truncate">
+                {bloxdUsername || 'Sign in'}
+              </span>
+            </button>
+          )}
+
           <button
             onClick={onOpenAssistant}
-            className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-semibold transition-all border ${
               isAssistantOpen
-                ? 'bg-gradient-to-r from-[#0078d4] to-[#06b6d4] text-white shadow-xs'
-                : 'bg-white hover:bg-[#eff6ff] text-[#0078d4] border border-[#bfdbfe]'
+                ? 'bg-[#0284c7] border-[#38bdf8] text-white'
+                : 'bg-[#18181b] hover:bg-[#27272a] text-[#38bdf8] border-[#3f3f46]'
             }`}
             title="Toggle Bloxd Studio AI Side Dock"
           >
@@ -595,7 +632,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
           <button
             onClick={onOpenExport}
-            className="flex items-center gap-1.5 px-2.5 py-0.5 bg-[#0078d4] hover:bg-[#006abc] text-white font-medium rounded text-xs transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-2.5 py-0.5 bg-[#0284c7] hover:bg-[#0369a1] text-white font-medium rounded text-xs transition-colors"
           >
             <Share2 className="w-3 h-3" />
             <span>Export / .bx</span>
@@ -604,12 +641,12 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
       </div>
 
       {/* Ribbon Tab Strip */}
-      <div className="flex items-center justify-between px-3 bg-white border-b border-[#e5e7eb]">
+      <div className="flex items-center justify-between px-3 bg-[#18181b] border-b border-[#27272a]">
         <nav className="flex items-center gap-0.5 text-[11px]">
           <button
             onClick={onOpenImport}
-            className="px-3 py-1 font-medium text-[#4b5563] hover:text-[#111827] hover:bg-[#f3f4f6] transition-colors"
-            title="Import .bx or .bloxdschem file"
+            className="px-3 py-1 font-medium text-zinc-400 hover:text-white hover:bg-[#202024] transition-colors"
+            title="Import .bx, .bloxdschem, or 3D model (.glb, .gltf, .obj, .stl, .ply, .fbx, .rblx → blocks)"
           >
             FILE
           </button>
@@ -624,15 +661,15 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 className={`px-3 py-1 font-medium transition-colors border-b-2 -mb-px ${
                   isActive
                     ? isScript
-                      ? 'border-[#0078d4] text-[#0078d4] bg-[#f8f9fa]'
+                      ? 'border-[#38bdf8] text-[#38bdf8] bg-[#202024]'
                       : isMonetise
-                      ? 'border-amber-500 text-amber-700 bg-amber-50/70'
-                      : 'border-[#0078d4] text-[#111827] bg-[#f8f9fa]'
+                      ? 'border-amber-400 text-amber-300 bg-amber-950/40'
+                      : 'border-[#38bdf8] text-white bg-[#202024]'
                     : isScript
-                    ? 'border-transparent text-[#0078d4] hover:bg-[#f3f4f6]'
+                    ? 'border-transparent text-[#38bdf8] hover:bg-[#202024]'
                     : isMonetise
-                    ? 'border-transparent text-amber-700 hover:bg-amber-50/60'
-                    : 'border-transparent text-[#4b5563] hover:text-[#111827] hover:bg-[#f3f4f6]'
+                    ? 'border-transparent text-amber-400 hover:bg-amber-950/30'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-[#202024]'
                 }`}
               >
                 {tab.label}
@@ -641,21 +678,21 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           })}
         </nav>
 
-        <div className="flex items-center gap-2 text-[11px] text-[#4b5563]">
+        <div className="flex items-center gap-2 text-[11px] text-zinc-400">
           <button
             onClick={onOpenTexturePack}
-            className="flex items-center gap-1 hover:text-[#0078d4] px-2 py-0.5 rounded transition-colors hover:bg-[#f3f4f6]"
-            title="Manage Bloxdy Texture Pack"
+            className="flex items-center gap-1 hover:text-[#38bdf8] px-2 py-0.5 rounded transition-colors hover:bg-[#202024]"
+            title="Manage Bloxd Texture Pack"
           >
-            <ImageIcon className="w-3.5 h-3.5 text-amber-500" />
+            <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
             <span>
-              Textures: <strong className="text-[#111827] font-medium">{texturePackName}</strong>
+              Textures: <strong className="text-zinc-200 font-medium">{texturePackName}</strong>
             </span>
           </button>
 
           <button
             onClick={onOpenCommunity}
-            className="flex items-center gap-1 hover:text-[#0078d4] px-2 py-0.5 rounded transition-colors hover:bg-[#f3f4f6]"
+            className="flex items-center gap-1 hover:text-[#38bdf8] px-2 py-0.5 rounded transition-colors hover:bg-[#202024]"
           >
             <Globe2 className="w-3.5 h-3.5" />
             <span>Toolbox / Gallery</span>
@@ -663,7 +700,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
           <button
             onClick={onOpenSettings}
-            className="flex items-center gap-1 hover:text-[#0078d4] px-2 py-0.5 rounded transition-colors hover:bg-[#f3f4f6]"
+            className="flex items-center gap-1 hover:text-[#38bdf8] px-2 py-0.5 rounded transition-colors hover:bg-[#202024]"
           >
             <Settings className="w-3.5 h-3.5" />
             <span>Game Settings</span>
@@ -672,17 +709,17 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
       </div>
 
       {/* Ribbon Toolbar Shelf */}
-      <div className="px-3 py-1.5 bg-[#f8f9fa] flex items-center gap-2 overflow-x-auto min-h-[60px]">
+      <div className="px-3 py-1.5 bg-[#151518] flex items-center gap-2 overflow-x-auto min-h-[60px]">
         {activeTab === 'home' && (
           <>
             {/* Tools Group */}
-            <div className="flex items-center gap-1 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
               <button
                 onClick={() => setActiveTool('pencil')}
                 className={`flex flex-col items-center justify-center px-2.5 py-1 min-w-[46px] rounded transition-all text-[11px] border ${
                   activeTool === 'pencil'
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'border-transparent text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'border-transparent text-zinc-300 hover:bg-[#27272a] hover:text-white'
                 }`}
                 title="Pencil (Place single block)"
               >
@@ -694,8 +731,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setActiveTool('box')}
                 className={`flex flex-col items-center justify-center px-2.5 py-1 min-w-[46px] rounded transition-all text-[11px] border ${
                   activeTool === 'box'
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'border-transparent text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'border-transparent text-zinc-300 hover:bg-[#27272a] hover:text-white'
                 }`}
                 title="Box Fill"
               >
@@ -707,8 +744,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setActiveTool('hollow_box')}
                 className={`flex flex-col items-center justify-center px-2.5 py-1 min-w-[46px] rounded transition-all text-[11px] border ${
                   activeTool === 'hollow_box'
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'border-transparent text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'border-transparent text-zinc-300 hover:bg-[#27272a] hover:text-white'
                 }`}
                 title="Hollow Box"
               >
@@ -720,8 +757,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setActiveTool('wall')}
                 className={`flex flex-col items-center justify-center px-2.5 py-1 min-w-[46px] rounded transition-all text-[11px] border ${
                   activeTool === 'wall'
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'border-transparent text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'border-transparent text-zinc-300 hover:bg-[#27272a] hover:text-white'
                 }`}
                 title="Wall Line"
               >
@@ -733,8 +770,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setActiveTool('eraser')}
                 className={`flex flex-col items-center justify-center px-2.5 py-1 min-w-[46px] rounded transition-all text-[11px] border ${
                   activeTool === 'eraser'
-                    ? 'bg-rose-100 border-rose-300 text-rose-700 font-medium'
-                    : 'border-transparent text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-rose-950/70 border-rose-500 text-rose-300 font-medium'
+                    : 'border-transparent text-zinc-300 hover:bg-[#27272a] hover:text-white'
                 }`}
                 title="Eraser (Delete blocks)"
               >
@@ -746,8 +783,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setActiveTool('paint_bucket')}
                 className={`flex flex-col items-center justify-center px-2.5 py-1 min-w-[46px] rounded transition-all text-[11px] border ${
                   activeTool === 'paint_bucket'
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'border-transparent text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'border-transparent text-zinc-300 hover:bg-[#27272a] hover:text-white'
                 }`}
                 title="Fill Replace"
               >
@@ -759,8 +796,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setActiveTool('eyedropper')}
                 className={`flex flex-col items-center justify-center px-2.5 py-1 min-w-[46px] rounded transition-all text-[11px] border ${
                   activeTool === 'eyedropper'
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'border-transparent text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'border-transparent text-zinc-300 hover:bg-[#27272a] hover:text-white'
                 }`}
                 title="Picker"
               >
@@ -770,18 +807,27 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             </div>
 
             {/* Insert & Edit Group */}
-            <div className="flex items-center gap-1 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
+              <button
+                onClick={onOpenImport}
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] hover:text-white transition-colors"
+                title="Import .bx, .bloxdschem, or 3D model (.glb, .gltf, .obj, .stl, .ply, .fbx, .rblx → blocks)"
+              >
+                <FolderOpen className="w-4 h-4 mb-0.5 text-[#38bdf8]" />
+                <span>Import</span>
+              </button>
+
               <button
                 onClick={onOpenPrefabs}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] hover:text-white transition-colors"
               >
-                <Sparkles className="w-4 h-4 mb-0.5 text-amber-500" />
+                <Sparkles className="w-4 h-4 mb-0.5 text-amber-400" />
                 <span>Toolbox</span>
               </button>
 
               <button
                 onClick={onClearWorld}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-rose-950/60 hover:text-rose-300 transition-colors"
                 title="Clear baseplate"
               >
                 <Trash2 className="w-4 h-4 mb-0.5" />
@@ -790,23 +836,23 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             </div>
 
             {/* Test Group */}
-            <div className="flex items-center gap-1 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
               <button
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onTogglePlay();
                 }}
-                className={`flex flex-col items-center justify-center px-3 py-1 rounded text-[11px] font-medium transition-colors ${
+                className={`flex flex-col items-center justify-center px-3 py-1 rounded text-[11px] font-medium transition-colors border ${
                   isPlaying
-                    ? 'bg-rose-100 text-rose-700 border border-rose-300'
-                    : 'text-[#374151] hover:bg-[#e5e7eb]'
+                    ? 'bg-rose-950/70 text-rose-300 border-rose-500'
+                    : 'border-transparent text-zinc-200 hover:bg-[#27272a]'
                 }`}
               >
                 {isPlaying ? (
-                  <Square className="w-4 h-4 mb-0.5 text-rose-600 fill-current" />
+                  <Square className="w-4 h-4 mb-0.5 text-rose-400 fill-current" />
                 ) : (
-                  <Play className="w-4 h-4 mb-0.5 text-[#0078d4] fill-current" />
+                  <Play className="w-4 h-4 mb-0.5 text-[#38bdf8] fill-current" />
                 )}
                 <span>{isPlaying ? 'Stop' : 'Play'}</span>
               </button>
@@ -814,7 +860,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
             {/* Camera View Mode */}
             <div className="flex items-center gap-1">
-              <span className="text-[10px] text-[#6b7280] uppercase tracking-wider mr-1 hidden xl:block">
+              <span className="text-[10px] text-zinc-500 uppercase tracking-wider mr-1 hidden xl:block">
                 Camera
               </span>
               {(['orbit', 'top_down', 'fly'] as const).map((mode) => (
@@ -823,8 +869,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   onClick={() => setCameraMode(mode)}
                   className={`px-2 py-1 rounded text-xs font-medium transition-colors border ${
                     cameraMode === mode
-                      ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8]'
-                      : 'border-transparent text-[#4b5563] hover:bg-[#e5e7eb]'
+                      ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8]'
+                      : 'border-transparent text-zinc-400 hover:bg-[#27272a] hover:text-white'
                   }`}
                 >
                   {mode === 'orbit' ? 'Orbit' : mode === 'top_down' ? 'Top-Down' : 'Free Fly'}
@@ -836,8 +882,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
         {activeTab === 'model' && (
           <>
-            <div className="flex items-center gap-1.5 pr-3 border-r border-[#d4d4d8]">
-              <span className="text-[10px] font-semibold text-[#6b7280] uppercase tracking-wider mr-1">
+            <div className="flex items-center gap-1.5 pr-3 border-r border-[#27272a]">
+              <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mr-1">
                 Shapes
               </span>
               {(['sphere', 'cylinder', 'stair'] as const).map((tool) => (
@@ -846,8 +892,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   onClick={() => setActiveTool(tool)}
                   className={`px-2.5 py-1 rounded text-xs border transition-colors ${
                     activeTool === tool
-                      ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                      : 'bg-white border-[#d4d4d8] text-[#374151] hover:bg-[#e5e7eb]'
+                      ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                      : 'bg-[#18181b] border-[#3f3f46] text-zinc-300 hover:bg-[#27272a]'
                   }`}
                 >
                   {tool === 'sphere' ? 'Sphere' : tool === 'cylinder' ? 'Cylinder' : 'Staircase'}
@@ -855,15 +901,15 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
               ))}
 
               {(activeTool === 'sphere' || activeTool === 'cylinder') && (
-                <div className="flex items-center gap-2 px-2 py-1 bg-white border border-[#d4d4d8] rounded text-xs">
-                  <span className="text-[#4b5563]">Radius: {sphereRadius}</span>
+                <div className="flex items-center gap-2 px-2 py-1 bg-[#18181b] border border-[#3f3f46] rounded text-xs">
+                  <span className="text-zinc-300">Radius: {sphereRadius}</span>
                   <input
                     type="range"
                     min="2"
                     max="10"
                     value={sphereRadius}
                     onChange={(e) => setSphereRadius(Number(e.target.value))}
-                    className="w-20 accent-[#0078d4]"
+                    className="w-20 accent-[#38bdf8]"
                   />
                 </div>
               )}
@@ -871,11 +917,20 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
             <div className="flex items-center gap-2">
               <button
+                onClick={onOpenImport}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs border bg-[#18181b] border-[#3f3f46] text-zinc-200 hover:border-[#0284c7] hover:text-white transition-colors"
+                title="Import 3D model (.glb, .gltf, .obj, .stl, .ply, .fbx, .rblx) and convert to blocks"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#38bdf8]" />
+                <span>Import 3D / .rblx</span>
+              </button>
+
+              <button
                 onClick={() => setShowGrid(!showGrid)}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs border transition-colors ${
                   showGrid
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'bg-white border-[#d4d4d8] text-[#4b5563]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'bg-[#18181b] border-[#3f3f46] text-zinc-400 hover:text-white'
                 }`}
               >
                 <Grid className="w-3.5 h-3.5" />
@@ -887,10 +942,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
         {activeTab === 'bloxd' && (
           <>
-            <div className="flex items-center gap-2 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-2 pr-3 border-r border-[#27272a]">
               <button
                 onClick={onOpenPrefabs}
-                className="flex items-center gap-1.5 px-3 py-1 bg-[#0078d4] hover:bg-[#006abc] text-white rounded text-xs font-medium transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-medium transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Bloxd Prefab Library</span>
@@ -898,22 +953,22 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
               <button
                 onClick={onOpenCommunity}
-                className="flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-[#e5e7eb] border border-[#d4d4d8] text-[#1f2328] rounded text-xs font-medium transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium transition-colors"
               >
-                <Globe2 className="w-3.5 h-3.5 text-[#0078d4]" />
+                <Globe2 className="w-3.5 h-3.5 text-[#38bdf8]" />
                 <span>Community Schematics</span>
               </button>
             </div>
 
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-[#6b7280]">Modes:</span>
-              <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-200 font-medium">
+              <span className="text-zinc-500">Modes:</span>
+              <span className="px-2 py-0.5 bg-emerald-950/60 text-emerald-300 rounded border border-emerald-800/70 font-medium">
                 Parkour / Obby
               </span>
-              <span className="px-2 py-0.5 bg-sky-50 text-sky-700 rounded border border-sky-200 font-medium">
+              <span className="px-2 py-0.5 bg-sky-950/60 text-sky-300 rounded border border-sky-800/70 font-medium">
                 Creative
               </span>
-              <span className="px-2 py-0.5 bg-rose-50 text-rose-700 rounded border border-rose-200 font-medium">
+              <span className="px-2 py-0.5 bg-rose-950/60 text-rose-300 rounded border border-rose-800/70 font-medium">
                 Bedwars
               </span>
             </div>
@@ -922,8 +977,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
         {activeTab === 'view' && (
           <>
-            <div className="flex items-center gap-1.5 pr-3 border-r border-[#d4d4d8]">
-              <span className="text-[10px] font-semibold text-[#6b7280] uppercase tracking-wider mr-1">
+            <div className="flex items-center gap-1.5 pr-3 border-r border-[#27272a]">
+              <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mr-1">
                 Atmosphere
               </span>
               {[
@@ -939,8 +994,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   onClick={() => setSkyPreset(sky.id as SkyPreset)}
                   className={`px-2 py-1 rounded text-xs border transition-colors ${
                     skyPreset === sky.id
-                      ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                      : 'bg-white border-[#d4d4d8] text-[#374151] hover:bg-[#e5e7eb]'
+                      ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                      : 'bg-[#18181b] border-[#3f3f46] text-zinc-300 hover:bg-[#27272a]'
                   }`}
                 >
                   {sky.label}
@@ -949,13 +1004,13 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-[#6b7280] uppercase tracking-wider">Panels</span>
+              <span className="text-[10px] text-zinc-500 uppercase tracking-wider">Panels</span>
               <button
                 onClick={onOpenAssistant}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs border transition-colors ${
                   isAssistantOpen
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'bg-white border-[#d4d4d8] text-[#4b5563]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'bg-[#18181b] border-[#3f3f46] text-zinc-300 hover:bg-[#27272a]'
                 }`}
               >
                 <Sparkles className="w-3 h-3" />
@@ -965,8 +1020,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setShowExplorer(!showExplorer)}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs border transition-colors ${
                   showExplorer
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'bg-white border-[#d4d4d8] text-[#4b5563]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'bg-[#18181b] border-[#3f3f46] text-zinc-300 hover:bg-[#27272a]'
                 }`}
               >
                 <Layers className="w-3 h-3" />
@@ -976,8 +1031,8 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={() => setShowProperties(!showProperties)}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs border transition-colors ${
                   showProperties
-                    ? 'bg-[#dbeafe] border-[#93c5fd] text-[#1d4ed8] font-medium'
-                    : 'bg-white border-[#d4d4d8] text-[#4b5563]'
+                    ? 'bg-sky-950/70 border-[#0284c7] text-[#38bdf8] font-medium'
+                    : 'bg-[#18181b] border-[#3f3f46] text-zinc-300 hover:bg-[#27272a]'
                 }`}
               >
                 <Settings className="w-3 h-3" />
@@ -991,23 +1046,23 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={onOpenExport}
-              className="flex items-center gap-1.5 px-3 py-1 bg-[#0078d4] hover:bg-[#006abc] text-white rounded text-xs font-medium transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-medium transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export .bx</span>
             </button>
             <button
               onClick={onOpenConverter || onOpenExport}
-              className="flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-[#e5e7eb] border border-[#d4d4d8] text-[#1f2328] rounded text-xs font-medium transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium transition-colors"
             >
-              <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-600" />
+              <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-400" />
               <span>Convert .bx → .bloxdschem + .js</span>
             </button>
             <button
               onClick={onOpenCommunity}
-              className="flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-[#e5e7eb] border border-[#d4d4d8] text-[#1f2328] rounded text-xs font-medium transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium transition-colors"
             >
-              <Globe2 className="w-3.5 h-3.5 text-[#0078d4]" />
+              <Globe2 className="w-3.5 h-3.5 text-[#38bdf8]" />
               <span>Community Gallery</span>
             </button>
           </div>
@@ -1017,7 +1072,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
         {activeTab === 'monetise' && (
           <>
             {/* SuperGems Products Group */}
-            <div className="flex items-center gap-1 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
               <button
                 onClick={() =>
                   onMonetiseInsert?.(
@@ -1025,10 +1080,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'SuperGemProducts'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-amber-800 font-medium hover:bg-amber-50 transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-amber-300 font-medium hover:bg-amber-950/50 transition-colors"
                 title="Insert api.promptProductPurchase (SuperGems)"
               >
-                <i className="fa-solid fa-gem text-sm mb-0.5 text-amber-500" />
+                <i className="fa-solid fa-gem text-sm mb-0.5 text-amber-400" />
                 <span>Add Product</span>
               </button>
               <button
@@ -1038,10 +1093,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'SuperGemProducts'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert onPlayerProductPurchased callback"
               >
-                <i className="fa-solid fa-bag-shopping text-sm mb-0.5 text-emerald-600" />
+                <i className="fa-solid fa-bag-shopping text-sm mb-0.5 text-emerald-400" />
                 <span>Purchased</span>
               </button>
               <button
@@ -1051,10 +1106,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'ProductRefunds'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert onPlayerJoinProductRefund callback"
               >
-                <i className="fa-solid fa-rotate-left text-sm mb-0.5 text-rose-500" />
+                <i className="fa-solid fa-rotate-left text-sm mb-0.5 text-rose-400" />
                 <span>Refund</span>
               </button>
               <button
@@ -1064,16 +1119,16 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'SuperGemProducts'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert api.getProductInfo"
               >
-                <i className="fa-solid fa-circle-info text-sm mb-0.5 text-sky-600" />
+                <i className="fa-solid fa-circle-info text-sm mb-0.5 text-sky-400" />
                 <span>Product Info</span>
               </button>
             </div>
 
             {/* MemberCores Memberships Group */}
-            <div className="flex items-center gap-1 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
               <button
                 onClick={() =>
                   onMonetiseInsert?.(
@@ -1081,10 +1136,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'MembershipPerks'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-purple-800 font-medium hover:bg-purple-50 transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-purple-300 font-medium hover:bg-purple-950/50 transition-colors"
                 title="Insert api.promptMembershipPurchase (MemberCores)"
               >
-                <i className="fa-solid fa-crown text-sm mb-0.5 text-purple-600" />
+                <i className="fa-solid fa-crown text-sm mb-0.5 text-purple-400" />
                 <span>Add Membership</span>
               </button>
               <button
@@ -1094,10 +1149,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'MembershipPerks'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert onPlayerMembershipChanged callback"
               >
-                <i className="fa-solid fa-id-card text-sm mb-0.5 text-purple-500" />
+                <i className="fa-solid fa-id-card text-sm mb-0.5 text-purple-400" />
                 <span>Changed</span>
               </button>
               <button
@@ -1107,10 +1162,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'MembershipInfo'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert api.getMembershipInfo"
               >
-                <i className="fa-solid fa-circle-question text-sm mb-0.5 text-indigo-600" />
+                <i className="fa-solid fa-circle-question text-sm mb-0.5 text-indigo-400" />
                 <span>Member Info</span>
               </button>
               <button
@@ -1120,10 +1175,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'MembershipPerks'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert api.getPlayerMemberships"
               >
-                <i className="fa-solid fa-users text-sm mb-0.5 text-slate-600" />
+                <i className="fa-solid fa-users text-sm mb-0.5 text-zinc-400" />
                 <span>Active List</span>
               </button>
             </div>
@@ -1137,10 +1192,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     'SuperGemProducts'
                   )
                 }
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert onPurchasePromptClosed callback"
               >
-                <i className="fa-solid fa-flag-checkered text-sm mb-0.5 text-amber-600" />
+                <i className="fa-solid fa-flag-checkered text-sm mb-0.5 text-amber-400" />
                 <span>Prompt Closed</span>
               </button>
 
@@ -1154,7 +1209,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   e.target.value = '';
                 }}
                 defaultValue=""
-                className="bg-amber-50 border border-amber-300 rounded px-2 py-1 text-xs text-amber-900 font-medium outline-none hover:border-amber-500"
+                className="bg-[#18181b] border border-amber-700/70 rounded px-2 py-1 text-xs text-amber-200 font-medium outline-none hover:border-amber-500"
               >
                 <option value="" disabled>
                   Full Monetise Template...
@@ -1172,39 +1227,39 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
         {/* ---------------- DOWNLOAD TAB ---------------- */}
         {activeTab === 'download' && (
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1.5 pr-3 border-r border-[#27272a]">
               <button
                 onClick={() => onOpenDesktopDownload?.('windows')}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0078d4] hover:bg-[#006abc] text-white rounded text-xs font-semibold transition-colors shadow-xs"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-semibold transition-colors"
                 title="Download Bloxd Studio for Windows (10/11)"
               >
                 <Monitor className="w-3.5 h-3.5" />
                 <span>Windows</span>
-                <span className="text-[10px] bg-emerald-500/90 text-white px-1.5 py-0.2 rounded">
+                <span className="text-[10px] bg-emerald-600/90 text-white px-1.5 py-0.2 rounded">
                   Ready
                 </span>
               </button>
 
               <button
                 onClick={() => onOpenDesktopDownload?.('mac')}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0078d4] hover:bg-[#006abc] text-white rounded text-xs font-semibold transition-colors shadow-xs"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-semibold transition-colors"
                 title="Download Bloxd Studio for macOS (Apple Silicon & Intel)"
               >
                 <Laptop className="w-3.5 h-3.5" />
                 <span>macOS</span>
-                <span className="text-[10px] bg-emerald-500/90 text-white px-1.5 py-0.2 rounded">
+                <span className="text-[10px] bg-emerald-600/90 text-white px-1.5 py-0.2 rounded">
                   Ready
                 </span>
               </button>
 
               <button
                 onClick={() => onOpenDesktopDownload?.('linux')}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-[#e5e7eb] border border-[#d4d4d8] text-[#4b5563] rounded text-xs font-medium transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-300 rounded text-xs font-medium transition-colors"
                 title="Linux Desktop Package (Coming Soon)"
               >
-                <Terminal className="w-3.5 h-3.5 text-[#64748b]" />
+                <Terminal className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Linux</span>
-                <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded">
+                <span className="text-[10px] bg-amber-950/70 text-amber-300 border border-amber-700/60 px-1.5 py-0.2 rounded">
                   Coming Soon
                 </span>
               </button>
@@ -1212,9 +1267,9 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
             <button
               onClick={() => onOpenDesktopDownload?.('mac')}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-[#e5e7eb] border border-[#d4d4d8] text-[#1f2328] rounded text-xs font-medium transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium transition-colors"
             >
-              <MonitorDown className="w-3.5 h-3.5 text-[#0078d4]" />
+              <MonitorDown className="w-3.5 h-3.5 text-[#38bdf8]" />
               <span>Desktop Installers &amp; Guide</span>
             </button>
           </div>
@@ -1223,71 +1278,140 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
         {activeTab === 'script' && (
           <>
             {/* Edit / Find Group */}
-            <div className="flex items-center gap-1 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
               <button
                 onClick={onScriptFind}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Find & Replace (Ctrl+F)"
               >
-                <Search className="w-4 h-4 mb-0.5 text-[#374151]" />
+                <Search className="w-4 h-4 mb-0.5 text-zinc-300" />
                 <span>Find</span>
               </button>
               <button
                 onClick={onScriptFormat}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Format Selection / Document"
               >
-                <Wand2 className="w-4 h-4 mb-0.5 text-[#0078d4]" />
+                <Wand2 className="w-4 h-4 mb-0.5 text-[#38bdf8]" />
                 <span>Format</span>
               </button>
               <button
                 onClick={onScriptToggleComment}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Toggle Comment"
               >
-                <MessageSquareCode className="w-4 h-4 mb-0.5 text-[#008000]" />
+                <MessageSquareCode className="w-4 h-4 mb-0.5 text-emerald-400" />
                 <span>Comment</span>
               </button>
             </div>
 
             {/* Insert Bloxd Snippets Group */}
-            <div className="flex items-center gap-1 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
               <button
                 onClick={() => onScriptInsertSnippet?.(INTERACT_SNIPPET)}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#0078d4] font-medium hover:bg-[#dbeafe] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#38bdf8] font-medium hover:bg-sky-950/60 transition-colors"
                 title='Insert Interact (api.setTargetedPlayerSettingForEveryone(..., "interactionPrompt", ...))'
               >
-                <Hand className="w-4 h-4 mb-0.5 text-[#0078d4]" />
+                <Hand className="w-4 h-4 mb-0.5 text-[#38bdf8]" />
                 <span>Interact</span>
               </button>
               <button
                 onClick={() => onScriptInsertSnippet?.(ON_CLICK_SNIPPET)}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert onPlayerClick handler"
               >
-                <MousePointerClick className="w-4 h-4 mb-0.5 text-[#795e26]" />
+                <MousePointerClick className="w-4 h-4 mb-0.5 text-amber-300" />
                 <span>On Click</span>
               </button>
               <button
                 onClick={() => onScriptInsertSnippet?.(ON_ALT_ACTION_SNIPPET)}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert onPlayerAttemptAltAction handler"
               >
-                <i className="fa-solid fa-bolt text-sm mb-0.5 text-amber-600" />
+                <i className="fa-solid fa-bolt text-sm mb-0.5 text-amber-400" />
                 <span>Alt Action</span>
               </button>
               <button
                 onClick={() => onScriptInsertSnippet?.(TICK_SNIPPET)}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#374151] hover:bg-[#e5e7eb] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
                 title="Insert tick timer loop (Bloxd uses tick, not api.setInterval)"
               >
-                <i className="fa-solid fa-clock text-sm mb-0.5 text-emerald-600" />
+                <i className="fa-solid fa-clock text-sm mb-0.5 text-emerald-400" />
                 <span>Tick</span>
               </button>
             </div>
 
+            {/* UI, Entity Setting & Alt Action Quick Insert */}
+            <div className="flex items-center gap-1.5 pr-3 border-r border-[#27272a]">
+              <select
+                onChange={(e) => {
+                  const preset = EXPLORER_CREATE_PRESETS.find((p) => p.kind === e.target.value);
+                  if (preset) {
+                    onScriptInsertSnippet?.(preset.defaultCode(preset.defaultName));
+                  }
+                  e.target.value = '';
+                }}
+                defaultValue=""
+                className="bg-[#18181b] border border-sky-800/70 rounded px-2 py-1 text-xs text-sky-300 outline-none hover:border-[#38bdf8]"
+                title="Insert UI Client Option snippet"
+              >
+                <option value="" disabled>
+                  + UI...
+                </option>
+                {EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('ui_')).map((p) => (
+                  <option key={p.kind} value={p.kind}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                onChange={(e) => {
+                  const preset = EXPLORER_CREATE_PRESETS.find((p) => p.kind === e.target.value);
+                  if (preset) {
+                    onScriptInsertSnippet?.(preset.defaultCode(preset.defaultName));
+                  }
+                  e.target.value = '';
+                }}
+                defaultValue=""
+                className="bg-[#18181b] border border-violet-800/70 rounded px-2 py-1 text-xs text-violet-300 outline-none hover:border-violet-400"
+                title="Insert Entity Setting snippet"
+              >
+                <option value="" disabled>
+                  + Entity Setting...
+                </option>
+                {EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('entity_')).map((p) => (
+                  <option key={p.kind} value={p.kind}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                onChange={(e) => {
+                  const preset = EXPLORER_CREATE_PRESETS.find((p) => p.kind === e.target.value);
+                  if (preset) {
+                    onScriptInsertSnippet?.(preset.defaultCode(preset.defaultName));
+                  }
+                  e.target.value = '';
+                }}
+                defaultValue=""
+                className="bg-[#18181b] border border-rose-800/70 rounded px-2 py-1 text-xs text-rose-300 outline-none hover:border-rose-400"
+                title="Insert Alt Action callback snippet"
+              >
+                <option value="" disabled>
+                  + Alt Action...
+                </option>
+                {EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('alt_')).map((p) => (
+                  <option key={p.kind} value={p.kind}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Templates & Test */}
-            <div className="flex items-center gap-2 pr-3 border-r border-[#d4d4d8]">
+            <div className="flex items-center gap-2 pr-3 border-r border-[#27272a]">
               <select
                 onChange={(e) => {
                   const key = e.target.value;
@@ -1297,7 +1421,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   e.target.value = '';
                 }}
                 defaultValue=""
-                className="bg-white border border-[#d4d4d8] rounded px-2 py-1 text-xs text-[#1f2328] outline-none hover:border-[#0078d4]"
+                className="bg-[#18181b] border border-[#3f3f46] rounded px-2 py-1 text-xs text-zinc-200 outline-none hover:border-[#0284c7]"
               >
                 <option value="" disabled>
                   Replace with Template...
@@ -1312,10 +1436,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
               {onRunScriptOnPlace1 && (
                 <button
                   onClick={onRunScriptOnPlace1}
-                  className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-emerald-700 font-semibold hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors"
+                  className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-emerald-300 font-semibold hover:bg-emerald-950/60 border border-transparent hover:border-emerald-700/70 transition-colors"
                   title="Run active script directly on Place1 (applies api.setBlock / api.setBlockRect / api.setBlockWalls with Undo)"
                 >
-                  <i className="fa-solid fa-cubes text-sm mb-0.5 text-emerald-600" />
+                  <i className="fa-solid fa-cubes text-sm mb-0.5 text-emerald-400" />
                   <span>Run on Place1</span>
                 </button>
               )}
@@ -1326,10 +1450,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   e.currentTarget.blur();
                   onTogglePlay();
                 }}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#0078d4] font-semibold hover:bg-[#dbeafe] transition-colors"
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-[#38bdf8] font-semibold hover:bg-sky-950/60 transition-colors"
                 title="Run scripts in Play Solo (ESC to stop)"
               >
-                <Play className="w-4 h-4 mb-0.5 text-[#0078d4] fill-current" />
+                <Play className="w-4 h-4 mb-0.5 text-[#38bdf8] fill-current" />
                 <span>Play</span>
               </button>
             </div>
@@ -1338,7 +1462,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 onClick={onScriptAskAssistant}
-                className="flex items-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-[#0078d4] to-[#06b6d4] text-white rounded text-xs font-medium shadow-xs hover:opacity-95"
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-medium"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Ask Bloxd Studio AI</span>
@@ -1346,7 +1470,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
               {onCloseActiveScript && (
                 <button
                   onClick={onCloseActiveScript}
-                  className="flex items-center gap-1 px-2 py-1 bg-white hover:bg-[#e5e7eb] border border-[#d4d4d8] text-[#374151] rounded text-xs"
+                  className="flex items-center gap-1 px-2 py-1 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-300 rounded text-xs"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Close Script</span>

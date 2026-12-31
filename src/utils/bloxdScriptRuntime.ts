@@ -97,6 +97,11 @@ const BLOXD_ALIASES: Record<string, string> = {
   'landing pad': 'landing_pad',
   'bouncy bomb block': 'bouncy_bomb_block',
   'moonstone explosive': 'moonstone_explosive',
+  'generator spawn block (red)': 'generator_spawn_red',
+  'generator spawn block red': 'generator_spawn_red',
+  'generator spawn red': 'generator_spawn_red',
+  'red generator spawn block': 'generator_spawn_red',
+  'spawn block': 'generator_spawn_red',
 };
 
 for (const [alias, id] of Object.entries(BLOXD_ALIASES)) {

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import {
   VoxelMap,
@@ -13,6 +13,12 @@ import { getBlockMaterial, clearMaterialCache } from '../../utils/textureGenerat
 import { addTextureLoadListener, loadBloxdyTexture } from '../../utils/bloxdyTextures';
 import { makeCoordKey, parseCoordKey } from '../../utils/schematicUtils';
 import { BloxdScriptRuntime, ScriptChatMessage } from '../../utils/bloxdScriptRuntime';
+import { ShaderPackConfig } from '../../utils/packImporter';
+import {
+  formatBloxdKeycode,
+  parseBloxdUiFromScripts,
+  ParsedTextSpan,
+} from '../../utils/uiScriptParser';
 import {
   Play,
   Store,
@@ -31,6 +37,8 @@ import {
   ShoppingBag,
   ShoppingCart,
   Flag,
+  Zap,
+  Sparkles,
 } from 'lucide-react';
 
 interface Viewport3DProps {
@@ -56,6 +64,7 @@ interface Viewport3DProps {
   setHoverCoord: (pos: VoxelPosition | null) => void;
   setHoverBlockId: (id: string | null) => void;
   onRuntimeLog?: (msg: ScriptChatMessage) => void;
+  shaderPack?: ShaderPackConfig | null;
 }
 
 // Simple Web Audio Sound Synthesizer for authentic block effects
@@ -177,6 +186,25 @@ function renderBloxdText(raw: string): React.ReactNode {
   });
 }
 
+function renderUiSpans(spans: ParsedTextSpan[]): React.ReactNode {
+  return spans.map((span, idx) => {
+    const style: React.CSSProperties = {
+      color: span.style?.color || '#f8fafc',
+    };
+    if (span.style?.fontWeight && /^(bold|normal|[1-9]00)$/i.test(span.style.fontWeight)) {
+      style.fontWeight = span.style.fontWeight;
+    }
+    if (span.style?.fontSize && /^\d{1,3}(px|rem|em|%)$/.test(span.style.fontSize)) {
+      style.fontSize = span.style.fontSize;
+    }
+    return (
+      <span key={idx} style={style}>
+        {span.str}
+      </span>
+    );
+  });
+}
+
 function BloxdAvatarHead({
   size = 32,
   className = '',
@@ -264,6 +292,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   setHoverCoord,
   setHoverBlockId,
   onRuntimeLog,
+  shaderPack = null,
 }) => {
   const onRuntimeLogRef = useRef(onRuntimeLog);
   useEffect(() => {
@@ -288,6 +317,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const baseplateMeshRef = useRef<THREE.Mesh | null>(null);
   const gridHelperRef = useRef<THREE.GridHelper | null>(null);
   const skyDomeMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const skyDomeMeshRef = useRef<THREE.Mesh | null>(null);
+  const customSkyTexRef = useRef<THREE.Texture | THREE.CubeTexture | null>(null);
   const sunMeshRef = useRef<THREE.Mesh | null>(null);
   const cloudsGroupRef = useRef<THREE.Group | null>(null);
   const isChatOpenRef = useRef(false);
@@ -384,6 +415,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const isThirdPersonRef = useRef(false);
   const avatarMeshRef = useRef<THREE.Group | null>(null);
   const shopItems = scripts.filter((s) => s.kind === 'shop_item');
+  const parsedUi = useMemo(() => parseBloxdUiFromScripts(scripts), [scripts]);
 
   useEffect(() => {
     activeOverlayRef.current = activeOverlay;
@@ -478,7 +510,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       `,
     });
     skyDomeMatRef.current = skyMat;
-    scene.add(new THREE.Mesh(skyGeo, skyMat));
+    const skyDomeMesh = new THREE.Mesh(skyGeo, skyMat);
+    skyDomeMeshRef.current = skyDomeMesh;
+    scene.add(skyDomeMesh);
 
     // Square Bloxd-style voxel Sun / Moon
     const sunMesh = new THREE.Mesh(
@@ -585,27 +619,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     selectionPreviewRef.current = selBox;
     scene.add(selBox);
 
-    // Spawn Point Marker (Roblox Studio style flag/pad)
+    // Spawn Point Marker — authentic Bloxd.io Generator Spawn Block (Red)
     const spawnGroup = new THREE.Group();
-    const spawnPad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.8, 0.8, 0.1, 16),
-      new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.3 })
-    );
-    spawnGroup.add(spawnPad);
+    const spawnBlockGeo = new THREE.BoxGeometry(1, 1, 1);
+    const spawnBlockMats = getBlockMaterial('generator_spawn_red');
+    const spawnBlockMesh = new THREE.Mesh(spawnBlockGeo, spawnBlockMats);
+    spawnBlockMesh.position.y = 0.5;
+    spawnBlockMesh.castShadow = true;
+    spawnBlockMesh.receiveShadow = true;
+    spawnGroup.add(spawnBlockMesh);
 
-    const flagPole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, 1.8),
-      new THREE.MeshStandardMaterial({ color: 0xffffff })
+    const spawnOutline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 1.04, 1.04)),
+      new THREE.LineBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0.9 })
     );
-    flagPole.position.y = 0.9;
-    spawnGroup.add(flagPole);
-
-    const flagBanner = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.6, 0.4),
-      new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide })
-    );
-    flagBanner.position.set(0.3, 1.5, 0);
-    spawnGroup.add(flagBanner);
+    spawnOutline.position.y = 0.5;
+    spawnGroup.add(spawnOutline);
 
     spawnMarkerRef.current = spawnGroup;
     scene.add(spawnGroup);
@@ -687,19 +716,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
   }, []);
 
-  // 2. Update Environment & Skybox based on SkyPreset
+  // 2. Update Environment, Skybox & Shader Pack based on SkyPreset + active shaderPack
   useEffect(() => {
     if (!sceneRef.current || !dirLightRef.current || !hemiLightRef.current) return;
     const scene = sceneRef.current;
     const dir = dirLightRef.current;
     const hemi = hemiLightRef.current;
+    const renderer = rendererRef.current;
+
+    const disposeCustomSky = () => {
+      if (customSkyTexRef.current) {
+        customSkyTexRef.current.dispose();
+        customSkyTexRef.current = null;
+      }
+    };
 
     const applyGroundTint = (hex: number) => {
       const bp = baseplateMeshRef.current;
       if (!bp) return;
       const mat = bp.material as THREE.MeshStandardMaterial;
-      const grassTex = loadBloxdyTexture('grass_top.png');
-      if (grassTex && grassTex.image && (!mat.map || !mat.map.image)) {
+      const grassTex = loadBloxdyTexture('grass_top.png', 'grass_block');
+      if (grassTex && grassTex.image) {
         const tiled = grassTex.clone();
         tiled.wrapS = THREE.RepeatWrapping;
         tiled.wrapT = THREE.RepeatWrapping;
@@ -709,6 +746,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         tiled.colorSpace = THREE.SRGBColorSpace;
         tiled.generateMipmaps = false;
         tiled.needsUpdate = true;
+        if (mat.map && mat.map !== tiled) {
+          mat.map.dispose();
+        }
         mat.map = tiled;
         mat.needsUpdate = true;
       }
@@ -733,6 +773,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         dir.intensity = 1.5;
         hemi.color.setHex(0xc4e8ff);
         hemi.groundColor.setHex(0x6da651);
+        hemi.intensity = 0.7;
         setSkyColors(0x4f9ee8, 0xb8ddf8, 0xfff5b8);
         applyGroundTint(0xf4fff0);
         break;
@@ -743,6 +784,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         dir.intensity = 1.4;
         hemi.color.setHex(0xffd2b5);
         hemi.groundColor.setHex(0x5c3b2e);
+        hemi.intensity = 0.7;
         setSkyColors(0x4a4e8c, 0xffb380, 0xffe08a);
         applyGroundTint(0xffdfc4);
         break;
@@ -753,6 +795,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         dir.intensity = 0.65;
         hemi.color.setHex(0x3a4d78);
         hemi.groundColor.setHex(0x16211c);
+        hemi.intensity = 0.55;
         setSkyColors(0x050914, 0x1c2b4f, 0xe8f0ff);
         applyGroundTint(0x4b6352);
         break;
@@ -763,6 +806,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         dir.intensity = 0.95;
         hemi.color.setHex(0xd946ef);
         hemi.groundColor.setHex(0x0f172a);
+        hemi.intensity = 0.65;
         setSkyColors(0x050614, 0x261447, 0x67e8f9);
         applyGroundTint(0x1e293b);
         break;
@@ -773,6 +817,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         dir.intensity = 1.3;
         hemi.color.setHex(0xfef3dc);
         hemi.groundColor.setHex(0x6e5435);
+        hemi.intensity = 0.7;
         setSkyColors(0x6aa3c9, 0xfae6c3, 0xfff0b5);
         applyGroundTint(0xf7d89c);
         break;
@@ -783,14 +828,99 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         dir.intensity = 1.25;
         hemi.color.setHex(0xcce0ff);
         hemi.groundColor.setHex(0x6f689e);
+        hemi.intensity = 0.75;
         setSkyColors(0x8899ff, 0xf7dbff, 0xfff4ff);
         applyGroundTint(0xe3f2e8);
         break;
     }
+
+    // Apply Shader Pack / Custom Skybox overrides if imported
+    let cancelled = false;
+    disposeCustomSky();
+    if (skyDomeMeshRef.current) skyDomeMeshRef.current.visible = true;
+    if (sunMeshRef.current) sunMeshRef.current.visible = shaderPack?.showSun ?? true;
     if (cloudsGroupRef.current) {
-      cloudsGroupRef.current.visible = activeSkyPreset !== 'cyber_void';
+      cloudsGroupRef.current.visible =
+        shaderPack?.showClouds !== undefined
+          ? shaderPack.showClouds
+          : activeSkyPreset !== 'cyber_void';
     }
-  }, [activeSkyPreset, textureTick]);
+
+    if (shaderPack) {
+      if (shaderPack.skyTopColor && skyDomeMatRef.current) {
+        skyDomeMatRef.current.uniforms.topColor.value.set(shaderPack.skyTopColor);
+      }
+      if (shaderPack.skyBottomColor && skyDomeMatRef.current) {
+        skyDomeMatRef.current.uniforms.bottomColor.value.set(shaderPack.skyBottomColor);
+      }
+      if (shaderPack.sunColor && sunMeshRef.current) {
+        (sunMeshRef.current.material as THREE.MeshBasicMaterial).color.set(shaderPack.sunColor);
+      }
+      if (shaderPack.fogEnabled === false) {
+        scene.fog = null;
+      } else if (
+        shaderPack.fogColor ||
+        shaderPack.fogNear !== undefined ||
+        shaderPack.fogFar !== undefined
+      ) {
+        const curFog = scene.fog as THREE.Fog | null;
+        const fColor = shaderPack.fogColor || (curFog ? `#${curFog.color.getHexString()}` : '#b8ddf8');
+        const fNear = shaderPack.fogNear ?? (curFog ? curFog.near : 40);
+        const fFar = shaderPack.fogFar ?? (curFog ? curFog.far : 138);
+        scene.fog = new THREE.Fog(fColor, fNear, Math.max(fNear + 10, fFar));
+      }
+      if (shaderPack.dirLightColor) dir.color.set(shaderPack.dirLightColor);
+      if (shaderPack.dirLightIntensity !== undefined) dir.intensity = shaderPack.dirLightIntensity;
+      if (shaderPack.hemiSkyColor) hemi.color.set(shaderPack.hemiSkyColor);
+      if (shaderPack.hemiGroundColor) hemi.groundColor.set(shaderPack.hemiGroundColor);
+      if (shaderPack.hemiIntensity !== undefined) hemi.intensity = shaderPack.hemiIntensity;
+      if (shaderPack.groundTint && baseplateMeshRef.current) {
+        (baseplateMeshRef.current.material as THREE.MeshStandardMaterial).color.set(shaderPack.groundTint);
+      }
+
+      if (shaderPack.skybox?.mode === 'equirectangular' && shaderPack.skybox.equirectUrl) {
+        const loader = new THREE.TextureLoader();
+        loader.load(shaderPack.skybox.equirectUrl, (tex) => {
+          if (cancelled) {
+            tex.dispose();
+            return;
+          }
+          tex.mapping = THREE.EquirectangularReflectionMapping;
+          tex.colorSpace = THREE.SRGBColorSpace;
+          customSkyTexRef.current = tex;
+          scene.background = tex;
+          if (skyDomeMeshRef.current) skyDomeMeshRef.current.visible = false;
+        });
+      } else if (shaderPack.skybox?.mode === 'cubemap' && shaderPack.skybox.cubeUrls) {
+        const cubeLoader = new THREE.CubeTextureLoader();
+        cubeLoader.load(shaderPack.skybox.cubeUrls, (cubeTex) => {
+          if (cancelled) {
+            cubeTex.dispose();
+            return;
+          }
+          cubeTex.colorSpace = THREE.SRGBColorSpace;
+          customSkyTexRef.current = cubeTex;
+          scene.background = cubeTex;
+          if (skyDomeMeshRef.current) skyDomeMeshRef.current.visible = false;
+        });
+      }
+    }
+
+    if (renderer) {
+      renderer.toneMappingExposure = shaderPack?.exposure ?? 1.0;
+      const b = shaderPack?.brightness ?? 1;
+      const c = shaderPack?.contrast ?? 1;
+      const s = shaderPack?.saturation ?? 1;
+      renderer.domElement.style.filter =
+        b === 1 && c === 1 && s === 1
+          ? 'none'
+          : `brightness(${b}) contrast(${c}) saturate(${s})`;
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSkyPreset, textureTick, shaderPack]);
 
   // 3. Update Grid & Baseplate visibility (always show Bloxd grass ground, hide grid in Play Solo)
   useEffect(() => {
@@ -2589,6 +2719,101 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   {worldName} · 1 player in Play Solo · Press <span className="text-white font-black">Tab</span> to close or <span className="text-white font-black">ESC</span> to leave
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Live Bloxd.io UI Category Overlays (parsed from enabled scripts) */}
+      {parsedUi.hasAnyUi && (!isPlaying || activeOverlay === 'none') && (
+        <div
+          className={`absolute inset-0 pointer-events-none ${
+            isPlaying ? 'z-[31]' : 'z-20'
+          }`}
+        >
+          {/* middleTextTop */}
+          {parsedUi.middleTextTop.length > 0 && (
+            <div
+              className={`absolute ${
+                isPlaying ? 'top-14 sm:top-3' : 'top-3'
+              } left-1/2 -translate-x-1/2 px-3 py-1 bg-[#1b2434]/80 border border-white/15 rounded shadow-md text-center whitespace-pre-wrap max-w-[60%]`}
+            >
+              {renderUiSpans(parsedUi.middleTextTop)}
+            </div>
+          )}
+
+          {/* middleTextUpper */}
+          {parsedUi.middleTextUpper.length > 0 && (
+            <div className="absolute top-[22%] left-1/2 -translate-x-1/2 px-3.5 py-1 bg-[#1b2434]/75 border border-white/15 rounded shadow-md text-center whitespace-pre-wrap max-w-[70%]">
+              {renderUiSpans(parsedUi.middleTextUpper)}
+            </div>
+          )}
+
+          {/* middleTextLower */}
+          {parsedUi.middleTextLower.length > 0 && (
+            <div className="absolute bottom-[20%] left-1/2 -translate-x-1/2 px-3.5 py-1 bg-[#1b2434]/80 border border-white/15 rounded shadow-md text-center whitespace-pre-wrap max-w-[70%]">
+              {renderUiSpans(parsedUi.middleTextLower)}
+            </div>
+          )}
+
+          {/* customButtons (Left GUI) */}
+          {parsedUi.customButtons.length > 0 && (
+            <div className="absolute left-3 top-1/2 -translate-y-1/2 flex flex-col gap-1.5">
+              {parsedUi.customButtons.map((btn) => {
+                const keyLabel = formatBloxdKeycode(btn.keycode);
+                const iconKey = (btn.icon || '').toLowerCase();
+                return (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      if (isPlaying) {
+                        setChatLogs((prev) => [
+                          ...prev.slice(-14),
+                          {
+                            id: `${Date.now()}_btn`,
+                            text: `Pressed button: ${btn.description || btn.id}`,
+                            type: 'system',
+                            timestamp: Date.now(),
+                          },
+                        ]);
+                      }
+                    }}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 bg-[#2a3852]/90 border-2 border-[#161e2e] text-white shadow-md text-left ${
+                      isPlaying ? 'pointer-events-auto hover:bg-[#3a4b6e]/95 cursor-pointer' : ''
+                    }`}
+                  >
+                    <span className="w-6 h-6 bg-[#1e293d] border border-[#0f1623] flex items-center justify-center shrink-0 text-[#38bdf8]">
+                      {iconKey.includes('store') || iconKey.includes('shop') ? (
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                      ) : iconKey.includes('bolt') || iconKey.includes('dash') || iconKey.includes('zap') ? (
+                        <Zap className="w-3.5 h-3.5 text-amber-300" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                    <div className="flex flex-col leading-tight min-w-0">
+                      <span className="text-[11px] font-extrabold text-white truncate">
+                        {btn.description || btn.id}
+                      </span>
+                      {keyLabel && (
+                        <span className="text-[9px] font-mono text-sky-300">
+                          [{keyLabel}]
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* RightInfoText */}
+          {parsedUi.rightInfoText.length > 0 && (
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 px-3 py-2 bg-[#1b2434]/85 border-2 border-[#161e2e] shadow-md text-xs leading-relaxed whitespace-pre-wrap max-w-[240px]">
+              {renderUiSpans(parsedUi.rightInfoText)}
             </div>
           )}
         </div>

@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private Bloxd Studio account profile linked to a user's Bloxd.io username.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified Google account email (private to owner)."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name shown in the Studio UI."
+        },
+        "bloxdUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_.\\-]+$",
+          "description": "Linked Bloxd.io account username."
+        },
+        "bloxdProfileUrl": {
+          "type": "string",
+          "minLength": 23,
+          "maxLength": 120,
+          "description": "Public Bloxd.io profile URL (https://bloxd.io/player/<username>)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "bloxdUsername",
+        "bloxdProfileUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedPlace": {
+      "title": "SavedPlace",
+      "description": "Cloud-saved Bloxd Studio world snapshot owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this saved world."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "World or experience title."
+        },
+        "templateId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional starter template ID used for thumbnail display."
+        },
+        "skyPreset": {
+          "type": "string",
+          "enum": ["day", "sunset", "night", "cyber_void", "autumn", "dreamy"],
+          "description": "Active sky lighting preset."
+        },
+        "blockCount": {
+          "type": "number",
+          "description": "Total number of voxel blocks in the saved world."
+        },
+        "scriptCount": {
+          "type": "number",
+          "description": "Total number of Studio scripts in the saved world."
+        },
+        "spawnPoint": {
+          "type": "object",
+          "description": "Player spawn coordinates { x, y, z }."
+        },
+        "palette": {
+          "type": "array",
+          "description": "Ordered list of block IDs referenced by blocks."
+        },
+        "blocks": {
+          "type": "array",
+          "description": "Compact voxel entries { x, y, z, id }."
+        },
+        "folders": {
+          "type": "array",
+          "description": "Explorer folder metadata entries."
+        },
+        "scripts": {
+          "type": "array",
+          "description": "Studio script objects belonging to the place."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the place was first saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the place was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "templateId",
+        "skyPreset",
+        "blockCount",
+        "scriptCount",
+        "spawnPoint",
+        "palette",
+        "blocks",
+        "folders",
+        "scripts",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only account profile containing private email and required linked Bloxd.io username."
+    },
+    "/users/{userId}/places/{placeId}": {
+      "schema": { "$ref": "#/entities/SavedPlace" },
+      "description": "Owner-only cloud-saved Bloxd Studio experiences belonging to the user."
+    }
+  }
+}

@@ -135,7 +135,18 @@ export type ScriptKind =
   | 'member_info'
   | 'active_list'
   | 'prompt_closed'
-  | 'shop_item';
+  | 'shop_item'
+  | 'ui_custom_buttons'
+  | 'ui_middle_text_upper'
+  | 'ui_middle_text_top'
+  | 'ui_middle_text_lower'
+  | 'ui_right_info_text'
+  | 'entity_name_tag_info'
+  | 'entity_interact_bool'
+  | 'entity_interact_prompt'
+  | 'alt_on_player_click'
+  | 'alt_on_player_alt_action'
+  | 'alt_on_player_attempt_alt_action';
 
 export interface ShopItemParams {
   itemKey: string;

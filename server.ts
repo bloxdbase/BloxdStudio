@@ -14,7 +14,6 @@ import {
 } from './src/utils/assistantHelpers.ts';
 import { buildWindowsBundleZip, sanitizeWindowsAppUrl } from './src/utils/windowsPackage.ts';
 import { buildMacOsBundleZip } from './src/utils/macosPackage.ts';
-import { getAllBloxdyTextureFilenames } from './src/data/bloxdyTextureFiles.ts';
 
 dotenv.config();
 
@@ -34,85 +33,18 @@ process.on('uncaughtException', (err) => {
 
 app.use(express.json({ limit: '10mb' }));
 
-// In-memory cache & in-flight deduplication for Bloxdy textures
-const textureCache = new Map<string, { buffer: Buffer; contentType: string }>();
-const inFlightTextures = new Map<string, Promise<{ buffer: Buffer; contentType: string } | null>>();
-let textureBundleJsonCache: string | null = null;
-let inFlightTextureBundle: Promise<string> | null = null;
+// In-memory cache for Bloxdy typings and offline textures
+const TRANSPARENT_1X1_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64'
+);
 let typingsBundleJsonCache: string | null = null;
 
-async function fetchBloxdyTextureEntry(
-  filename: string
-): Promise<{ buffer: Buffer; contentType: string } | null> {
-  if (textureCache.has(filename)) {
-    return textureCache.get(filename)!;
-  }
-
-  let promise = inFlightTextures.get(filename);
-  if (!promise) {
-    promise = (async () => {
-      const targetUrl = `https://raw.githubusercontent.com/Bloxdy/texture-packs/main/default/textures/${encodeURIComponent(
-        filename
-      )}`;
-      const response = await fetch(targetUrl);
-      if (!response.ok) return null;
-      const arrayBuffer = await response.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      const contentType = response.headers.get('content-type') || 'image/png';
-      const entry = { buffer, contentType };
-      textureCache.set(filename, entry);
-      return entry;
-    })().finally(() => {
-      inFlightTextures.delete(filename);
-    });
-    inFlightTextures.set(filename, promise);
-  }
-
-  return promise;
-}
-
-// 1a. Single-request cached JSON bundle of all default Bloxdy block textures
+// 1a. Single-request cached JSON bundle for textures (offline, 0 external requests)
 app.get('/api/bloxdy-textures/bundle', async (_req, res) => {
-  try {
-    if (textureBundleJsonCache) {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      return res.send(textureBundleJsonCache);
-    }
-
-    if (!inFlightTextureBundle) {
-      inFlightTextureBundle = (async () => {
-        const filenames = getAllBloxdyTextureFilenames();
-        const textures: Record<string, string> = {};
-        const batchSize = 4;
-        for (let i = 0; i < filenames.length; i += batchSize) {
-          const chunk = filenames.slice(i, i + batchSize);
-          const entries = await Promise.all(
-            chunk.map(async (name) => ({ name, entry: await fetchBloxdyTextureEntry(name) }))
-          );
-          for (const { name, entry } of entries) {
-            if (entry) {
-              textures[name] = `data:${entry.contentType};base64,${entry.buffer.toString('base64')}`;
-            }
-          }
-        }
-        const json = JSON.stringify({ textures });
-        if (Object.keys(textures).length > 0) {
-          textureBundleJsonCache = json;
-        }
-        return json;
-      })().finally(() => {
-        inFlightTextureBundle = null;
-      });
-    }
-
-    const payload = await inFlightTextureBundle;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.send(payload);
-  } catch (err: any) {
-    res.status(500).json({ error: 'Failed to bundle Bloxdy textures: ' + err.message });
-  }
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.json({ textures: {} });
 });
 
 // 1b. Single-request cached JSON bundle of @bloxd & @plugins TypeScript declarations
@@ -153,20 +85,137 @@ app.get('/api/bloxd-typings/bundle', async (_req, res) => {
   }
 });
 
-// 1c. Texture Proxy Route for individual Bloxdy Official Textures
-app.get('/api/bloxdy-texture/:name', async (req, res) => {
-  const filename = req.params.name;
+// 1c. Fast local fallback for individual texture requests
+app.get('/api/bloxdy-texture/:name', (_req, res) => {
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(TRANSPARENT_1X1_PNG);
+});
+
+// 1c-2. Bloxd.io player existence & canonical profile lookup (strict username validation, SSRF-safe)
+const BLOXD_USERNAME_RE = /^[a-zA-Z0-9_.\-]{3,24}$/;
+const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PROFILE_CACHE_MAX = 500;
+const bloxdProfileCache = new Map<
+  string,
+  { expiresAt: number; status: number; payload: Record<string, unknown> }
+>();
+
+function parseBloxdPlayerPath(rawLocation: string): { playerId: string; username: string } | null {
   try {
-    const result = await fetchBloxdyTextureEntry(filename);
-    if (!result) {
-      return res.status(404).json({ error: `Texture ${filename} not found in Bloxdy default pack` });
+    const parsed = rawLocation.startsWith('http')
+      ? new URL(rawLocation)
+      : new URL(rawLocation, 'https://bloxd.io');
+    if (parsed.origin !== 'https://bloxd.io') return null;
+    const match = parsed.pathname.match(/^\/player\/([a-zA-Z0-9_\-]+)\/([^/?#]+)$/);
+    if (!match) return null;
+    const playerId = match[1];
+    const username = decodeURIComponent(match[2]).trim();
+    if (!username || username.length > 48) return null;
+    return { playerId, username };
+  } catch {
+    return null;
+  }
+}
+
+app.get('/api/bloxd/profile', async (req, res) => {
+  const rawUsername = typeof req.query.username === 'string' ? req.query.username.trim() : '';
+  if (!BLOXD_USERNAME_RE.test(rawUsername)) {
+    return res.status(400).json({
+      exists: false,
+      error: 'Enter a valid Bloxd.io username (3–24 letters, numbers, _, ., or -).',
+    });
+  }
+
+  const cacheKey = rawUsername.toLowerCase();
+  const cached = bloxdProfileCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.status(cached.status).json(cached.payload);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const targetUrl = `https://bloxd.io/player/${encodeURIComponent(rawUsername)}`;
+    const upstream = await fetch(targetUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; BloxdStudio/1.0)',
+        Accept: 'text/html',
+      },
+    });
+
+    let found: { playerId: string; username: string } | null = null;
+
+    if (upstream.status >= 300 && upstream.status < 400) {
+      const loc = upstream.headers.get('location') || '';
+      found = parseBloxdPlayerPath(loc);
+    } else if (upstream.status === 200) {
+      const html = (await upstream.text()).slice(0, 65536);
+      const canonicalMatch = html.match(
+        /<link[^>]*rel=["']canonical["'][^>]*href=["'](https:\/\/bloxd\.io\/player\/[^"']+)["']/i
+      );
+      if (canonicalMatch?.[1]) {
+        found = parseBloxdPlayerPath(canonicalMatch[1]);
+      }
+      if (!found) {
+        const ogUrlMatch = html.match(
+          /<meta[^>]*property=["']og:url["'][^>]*content=["'](https:\/\/bloxd\.io\/player\/[^"']+)["']/i
+        );
+        if (ogUrlMatch?.[1]) {
+          found = parseBloxdPlayerPath(ogUrlMatch[1]);
+        }
+      }
     }
 
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.send(result.buffer);
+    if (found) {
+      const profileUrl = `https://bloxd.io/player/${encodeURIComponent(found.playerId)}/${encodeURIComponent(found.username)}`;
+      const payload = {
+        exists: true,
+        playerId: found.playerId,
+        username: found.username,
+        profileUrl,
+        title: `${found.username} on Bloxd.io`,
+        description: `View ${found.username}'s public profile on Bloxd.io.`,
+      };
+      if (bloxdProfileCache.size >= PROFILE_CACHE_MAX) {
+        const oldestKey = bloxdProfileCache.keys().next().value;
+        if (oldestKey) bloxdProfileCache.delete(oldestKey);
+      }
+      bloxdProfileCache.set(cacheKey, {
+        expiresAt: Date.now() + PROFILE_CACHE_TTL_MS,
+        status: 200,
+        payload,
+      });
+      return res.json(payload);
+    }
+
+    const notFoundPayload = {
+      exists: false,
+      error: `No Bloxd.io player named "${rawUsername}" was found.`,
+    };
+    if (bloxdProfileCache.size >= PROFILE_CACHE_MAX) {
+      const oldestKey = bloxdProfileCache.keys().next().value;
+      if (oldestKey) bloxdProfileCache.delete(oldestKey);
+    }
+    bloxdProfileCache.set(cacheKey, {
+      expiresAt: Date.now() + 60 * 1000,
+      status: 404,
+      payload: notFoundPayload,
+    });
+    return res.status(404).json(notFoundPayload);
   } catch (err: any) {
-    res.status(500).json({ error: 'Failed to fetch texture: ' + err.message });
+    const isAbort = err?.name === 'AbortError';
+    return res.status(isAbort ? 504 : 502).json({
+      exists: false,
+      error: isAbort
+        ? 'Timed out while checking Bloxd.io. Please try again.'
+        : 'Could not reach Bloxd.io right now. Please try again.',
+    });
+  } finally {
+    clearTimeout(timer);
   }
 });
 
@@ -316,6 +365,12 @@ const ASSISTANT_RESPONSE_SCHEMA = {
         required: ['type', 'x', 'y', 'z'],
       },
     },
+    buildCommands: {
+      type: 'array',
+      description:
+        'Optional list of build_block_<blockId>(x, y, z) or build_block_<blockId>(x1, y1, z1, x2, y2, z2) commands to execute directly in the world.',
+      items: { type: 'string' },
+    },
     blueprint: {
       type: 'array',
       description:
@@ -402,194 +457,88 @@ app.post('/api/assistant', async (req, res) => {
       },
     });
 
-    const modelsToTry = [ASSISTANT_MODEL, 'gemini-2.5-flash', 'gemini-2.5-pro'];
+    const modelsToTry = [ASSISTANT_MODEL, 'gemini-3.5-flash-lite'];
     let interaction: any = null;
     let lastErr: unknown = null;
 
     for (const modelName of modelsToTry) {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            interaction = await runWithTimeout(
-              ai.interactions.create({
-                model: modelName,
-                input: userInput,
-                system_instruction: systemInstruction,
-                store: false,
-                response_format: {
-                  type: 'text',
-                  mime_type: 'application/json',
-                  schema: ASSISTANT_RESPONSE_SCHEMA,
-                },
-              }),
-              30000
-            );
-            break;
-          } catch (err) {
-            lastErr = err;
-            const status = Number((err as any)?.status ?? (err as any)?.code);
-            const msg = err instanceof Error ? err.message.toUpperCase() : '';
-            const isRateLimit = status === 429 || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('RATE');
-            if (isRateLimit) {
-              break;
-            }
-            if (attempt === 0 && isTransientError(err)) {
-              await new Promise((r) => setTimeout(r, 600));
-              continue;
-            }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          interaction = await runWithTimeout(
+            ai.interactions.create({
+              model: modelName,
+              input: userInput,
+              system_instruction: systemInstruction,
+              store: false,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: ASSISTANT_RESPONSE_SCHEMA,
+              },
+            }),
+            45000
+          );
+          break;
+        } catch (err) {
+          lastErr = err;
+          const status = Number((err as any)?.status ?? (err as any)?.code);
+          const msg = err instanceof Error ? err.message.toUpperCase() : '';
+          const isRateLimit = status === 429 || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('RATE');
+          if (isRateLimit) {
             break;
           }
+          if (attempt === 0 && isTransientError(err)) {
+            await new Promise((r) => setTimeout(r, 600));
+            continue;
+          }
+          break;
         }
-        if (interaction) break;
       }
-
-      if (!interaction) {
-        throw lastErr || new Error('Bloxd Studio AI rate limit reached');
-      }
-
-      const rawText = interaction.text || '';
-      let parsed: any = null;
-      try {
-        const cleaned = rawText.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
-        parsed = JSON.parse(cleaned);
-      } catch {
-        parsed = {
-          mode: 'code',
-          message: rawText || 'Bloxd Studio AI generated response.',
-        };
-      }
-
-      return res.json(normalizeAssistantResponse(parsed, contextSnapshot));
-    } catch (err: unknown) {
-      console.warn('AI API error, returning offline assistant fallback:', err);
-      // Always return a rich offline AI fallback response instead of failing
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : 'Build something cool';
-      const contextSnapshot = buildAssistantContext(body.context);
-      const lower = prompt.toLowerCase();
-
-      let fallbackMessage = `### Bloxd Studio AI Offline Assistant\n\nI've generated this expert response for **${contextSnapshot.worldName}**:`;
-      let fallbackScript: any = undefined;
-      let fallbackActions: any[] = [];
-      let fallbackMode = 'code';
-
-      if (lower.includes('shop') || lower.includes('supergem') || lower.includes('gem') || lower.includes('diamond')) {
-        fallbackMode = 'code';
-        fallbackMessage = `### SuperGem Shop & Product Fulfillment Script\n\nHere is your official Bloxd Monetisation script using \`api.promptProductPurchase\`, \`onPlayerProductPurchased\`, and \`onPurchasePromptClosed\`.`;
-        fallbackScript = {
-          name: 'SuperGemShop',
-          folderName: 'Shop',
-          targetMode: 'new',
-          description: 'Official Bloxd SuperGem Product Purchase & Fulfillment',
-          code: `// SuperGem Shop Item & Fulfillment (Bloxd Monetisation API)
-const PRODUCT_ID = "diamonds_10";
-
-onPlayerProductPurchased = (playerId, productId, promptId, isTest) => {
-  if (productId === PRODUCT_ID) {
-    api.giveItem(playerId, "Diamond", 10);
-    api.sendMessage(playerId, isTest ? "§e[Test] Granted 10 Diamonds!" : "§aThanks for your purchase!");
-    api.playSound(playerId, "levelup", 0.7, 1);
-  }
-};
-
-onPurchasePromptClosed = (playerId, promptId, outcome) => {
-  if (outcome === "purchased") {
-    api.sendMessage(playerId, "§aPurchase completed successfully!");
-  }
-};
-
-onPlayerAltAction = (playerId) => {
-  const promptId = api.promptProductPurchase(playerId, PRODUCT_ID);
-  console.log("Opened SuperGem purchase prompt:", promptId);
-};`,
-          assumptions: ['Ensure product ID diamonds_10 is registered in game settings', 'Triggered on player alt action'],
-        };
-      } else if (lower.includes('checkpoint') || lower.includes('void') || lower.includes('spawn')) {
-        fallbackMode = 'code';
-        fallbackMessage = `### Checkpoint & Void Recovery Script\n\nHere is your official Bloxd Checkpoint script using \`onBlockStandStart\` and \`tick\` for void respawning.`;
-        fallbackScript = {
-          name: 'CheckpointSystem',
-          folderName: 'Gameplay',
-          targetMode: 'new',
-          description: 'Checkpoint save and automatic void recovery',
-          code: `// Checkpoint & Void Recovery System (Official Bloxd API)
-const checkpoints = new Map();
-let tickMs = 0;
-
-onBlockStandStart = (playerId, x, y, z, blockName) => {
-  if (blockName === "Checkpoint Block" || blockName === "White Concrete") {
-    checkpoints.set(playerId, [x, y + 1, z]);
-    api.sendMessage(playerId, "§aCheckpoint saved!", { color: "lime" });
-    api.playSound(playerId, "chime", 0.7, 1);
-  }
-};
-
-tick = (ms) => {
-  tickMs += Number(ms) || 50;
-  if (tickMs < 200) return;
-  tickMs = 0;
-  for (const playerId of api.getPlayerIds()) {
-    const pos = api.getPosition(playerId);
-    if (pos[1] < -15) {
-      const cp = checkpoints.get(playerId) || [0, 2, 0];
-      api.setPosition(playerId, cp);
-      api.sendMessage(playerId, "§cReturned from void to checkpoint!");
+      if (interaction) break;
     }
-  }
-};`,
-          assumptions: ['Stand on Checkpoint Block or White Concrete to save', 'Falls below y < -15 trigger respawn'],
-        };
-      } else if (lower.includes('build') || lower.includes('tower') || lower.includes('obby') || lower.includes('house') || lower.includes('watchtower')) {
-        fallbackMode = 'world';
-        fallbackMessage = `### World Blueprint Generated\n\nI've generated a structural blueprint matching your request. Click **Build in World** to place the voxels directly on **${contextSnapshot.worldName}**.`;
-        fallbackActions = [
-          { type: 'add', x: 0, y: 0, z: 0, blockId: 'stone_brick' },
-          { type: 'add', x: 1, y: 0, z: 0, blockId: 'stone_brick' },
-          { type: 'add', x: 0, y: 0, z: 1, blockId: 'stone_brick' },
-          { type: 'add', x: 1, y: 0, z: 1, blockId: 'stone_brick' },
-          { type: 'add', x: 0, y: 1, z: 0, blockId: 'maple_planks' },
-          { type: 'add', x: 1, y: 1, z: 0, blockId: 'glass' },
-          { type: 'add', x: 0, y: 1, z: 1, blockId: 'glass' },
-          { type: 'add', x: 1, y: 1, z: 1, blockId: 'maple_planks' },
-          { type: 'add', x: 0, y: 2, z: 0, blockId: 'dim_lamp_on' },
-        ];
-      } else {
-        fallbackMode = 'code';
-        fallbackMessage = `### Bloxd Studio AI Expert Solution\n\nHere is a robust script built for your world using official Bloxd GameApi methods.`;
-        fallbackScript = {
-          name: 'CustomGameLogic',
-          folderName: 'Gameplay',
-          targetMode: 'new',
-          description: 'Custom game logic using official Bloxd callbacks',
-          code: `// Custom Bloxd Studio Game Logic (GameApi)
-onPlayerJoin = (playerId) => {
-  api.sendMessage(playerId, "§bWelcome to " + "${contextSnapshot.worldName}" + "!");
-  api.sendFlyingMiddleMessage(playerId, "Explore & Build!", 2, 1500);
-};
 
-onPlayerChat = (playerId, message) => {
-  if (message.startsWith("/heal")) {
-    api.setPlayerHealth(playerId, 20);
-    api.sendMessage(playerId, "§aHealth restored to maximum!");
-    return true;
-  }
-  return false;
-};`,
-          assumptions: ['Responds to player join and chat commands'],
-        };
-      }
-
-      return res.json(
-        normalizeAssistantResponse(
-          {
-            mode: fallbackMode,
-            message: fallbackMessage,
-            script: fallbackScript,
-            actions: fallbackActions,
-          },
-          contextSnapshot
-        )
-      );
+    if (!interaction) {
+      throw lastErr || new Error('Bloxd Studio AI request failed');
     }
+
+    const rawText = (typeof interaction.output_text === 'string' ? interaction.output_text : '').trim();
+    const thoughtSteps: string[] = [];
+    if (Array.isArray(interaction.steps)) {
+      for (const step of interaction.steps) {
+        if (step?.type === 'thought' && Array.isArray(step.summary)) {
+          const textPart = step.summary
+            .filter((c: any) => c?.type === 'text' && typeof c.text === 'string')
+            .map((c: any) => c.text.trim())
+            .filter(Boolean)
+            .join(' ');
+          if (textPart) {
+            thoughtSteps.push(textPart.slice(0, 240));
+          }
+        }
+      }
+    }
+
+    let parsed: any = null;
+    try {
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = {
+        mode: 'question',
+        message: rawText || 'Bloxd Studio AI returned an empty response. Please try rephrasing your request.',
+      };
+    }
+
+    if (thoughtSteps.length > 0 && parsed && typeof parsed === 'object') {
+      parsed.thinkingSteps = thoughtSteps.slice(0, 4);
+    }
+
+    return res.json(normalizeAssistantResponse(parsed, contextSnapshot));
+  } catch (err: unknown) {
+    console.warn('AI API error:', err);
+    const mapped = mapGeminiError(err);
+    return res.status(mapped.status).json({ error: mapped.message });
+  }
 });
 
 // Vite middleware in dev or static files in production

@@ -1,7 +1,5 @@
 import * as monaco from 'monaco-editor';
 import { loader } from '@monaco-editor/react';
-import editorWorker from 'monaco-editor/editor/editor.worker?worker';
-import tsWorker from 'monaco-editor/languages/features/typescript/ts.worker?worker';
 
 const BLOXD_NODE_MODULE_FILES = [
   '@bloxd/package.json',
@@ -26,44 +24,62 @@ export function ensureMonacoConfigured(): void {
   if (isConfigured) return;
   isConfigured = true;
 
-  // Serve Monaco workers locally through Vite (no external CDN dependency)
-  (self as unknown as { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment = {
-    getWorker(_workerId: string, label: string) {
-      if (label === 'typescript' || label === 'javascript') {
-        return new tsWorker();
-      }
-      return new editorWorker();
-    },
-  };
-
   // Bind @monaco-editor/react to the locally installed monaco-editor package
   loader.config({ monaco });
 
-  // Clean light VS Code / Roblox Studio theme
-  monaco.editor.defineTheme('bloxd-studio-light', {
-    base: 'vs',
+  // Pure black VS Code dark theme for Bloxd Studio
+  monaco.editor.defineTheme('bloxd-studio-dark', {
+    base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: '008000', fontStyle: 'italic' },
-      { token: 'keyword', foreground: '0000FF', fontStyle: 'bold' },
-      { token: 'keyword.flow', foreground: 'AF00DB', fontStyle: 'bold' },
-      { token: 'string', foreground: 'A31515' },
-      { token: 'number', foreground: '098658' },
-      { token: 'identifier', foreground: '001080' },
-      { token: 'type', foreground: '267F99' },
-      { token: 'delimiter', foreground: '383A42' },
+      { token: 'comment', foreground: '6ee7b7', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '38bdf8', fontStyle: 'bold' },
+      { token: 'keyword.flow', foreground: 'c084fc', fontStyle: 'bold' },
+      { token: 'string', foreground: 'fcd34d' },
+      { token: 'number', foreground: '34d399' },
+      { token: 'identifier', foreground: 'e2e8f0' },
+      { token: 'type', foreground: '67e8f9' },
+      { token: 'delimiter', foreground: '94a3b8' },
     ],
     colors: {
-      'editor.background': '#FFFFFF',
-      'editor.foreground': '#1F2328',
-      'editor.lineHighlightBackground': '#EEF3F8',
-      'editorLineNumber.foreground': '#6B7280',
-      'editorLineNumber.activeForeground': '#111827',
-      'editorGutter.background': '#F8F9FA',
-      'editor.selectionBackground': '#ADD6FF88',
-      'editorCursor.foreground': '#111827',
-      'editorIndentGuide.background1': '#E5E7EB',
-      'editorIndentGuide.activeBackground1': '#9CA3AF',
+      'editor.background': '#000000',
+      'editor.foreground': '#e2e8f0',
+      'editor.lineHighlightBackground': '#121216',
+      'editor.lineHighlightBorder': '#18181b',
+      'editorLineNumber.foreground': '#52525b',
+      'editorLineNumber.activeForeground': '#38bdf8',
+      'editorGutter.background': '#000000',
+      'editor.selectionBackground': '#0284c755',
+      'editor.inactiveSelectionBackground': '#0284c730',
+      'editorCursor.foreground': '#38bdf8',
+      'editorIndentGuide.background1': '#18181b',
+      'editorIndentGuide.activeBackground1': '#38bdf866',
+      'minimap.background': '#000000',
+      'editorWidget.background': '#09090b',
+      'editorWidget.border': '#27272a',
+      'editorSuggestWidget.background': '#09090b',
+      'editorSuggestWidget.border': '#27272a',
+      'editorSuggestWidget.selectedBackground': '#0284c744',
+      'editorHoverWidget.background': '#09090b',
+      'editorHoverWidget.border': '#27272a',
+      'input.background': '#09090b',
+      'input.border': '#27272a',
+      'scrollbarSlider.background': '#27272a88',
+      'scrollbarSlider.hoverBackground': '#3f3f46aa',
+      'scrollbarSlider.activeBackground': '#52525bcc',
+    },
+  });
+
+  // Backward-compatibility alias (also pure black)
+  monaco.editor.defineTheme('bloxd-studio-light', {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [],
+    colors: {
+      'editor.background': '#000000',
+      'editor.foreground': '#e2e8f0',
+      'editorGutter.background': '#000000',
+      'minimap.background': '#000000',
     },
   });
 
@@ -127,27 +143,11 @@ export function loadBloxdNodeModuleTypes(): Promise<number> {
             loaded++;
           }
         }
-        if (loaded > 0) {
-          loadedCount = loaded;
-          return loadedCount;
-        }
+        loadedCount = loaded;
+        return loadedCount;
       }
     } catch {
-      // Fall back below if bundle route is unavailable
-    }
-
-    for (const relPath of BLOXD_NODE_MODULE_FILES) {
-      try {
-        const res = await fetch(`/bloxd-node-modules/${relPath}`);
-        if (!res.ok) continue;
-        const content = await res.text();
-        const uri = `file:///node_modules/${relPath}`;
-        monaco.typescript.javascriptDefaults.addExtraLib(content, uri);
-        monaco.typescript.typescriptDefaults.addExtraLib(content, uri);
-        loaded++;
-      } catch {
-        // Ignore single file error
-      }
+      // Offline fallback: keep default completions
     }
 
     loadedCount = loaded;

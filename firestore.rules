@@ -1,0 +1,244 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened helper primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBloxdUsername(name) {
+      return name is string
+        && name.size() >= 3
+        && name.size() <= 24
+        && name.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function isValidSkyPreset(preset) {
+      return preset is string
+        && preset in ['day', 'sunset', 'night', 'cyber_void', 'autumn', 'dreamy'];
+    }
+
+    function isValidSpawnPoint(pt) {
+      return pt is map
+        && pt.keys().hasAll(['x', 'y', 'z'])
+        && pt.keys().hasOnly(['x', 'y', 'z'])
+        && pt.x is number
+        && pt.y is number
+        && pt.z is number
+        && pt.x >= -10000 && pt.x <= 10000
+        && pt.y >= -1000 && pt.y <= 10000
+        && pt.z >= -10000 && pt.z <= 10000;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'bloxdUsername',
+          'bloxdProfileUrl',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'bloxdUsername',
+          'bloxdProfileUrl',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && isValidBloxdUsername(data.bloxdUsername)
+        && data.bloxdProfileUrl is string
+        && data.bloxdProfileUrl.size() >= 26
+        && data.bloxdProfileUrl.size() <= 120
+        && data.bloxdProfileUrl == 'https://bloxd.io/player/' + data.bloxdUsername
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedPlace(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'templateId',
+          'skyPreset',
+          'blockCount',
+          'scriptCount',
+          'spawnPoint',
+          'palette',
+          'blocks',
+          'folders',
+          'scripts',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'templateId',
+          'skyPreset',
+          'blockCount',
+          'scriptCount',
+          'spawnPoint',
+          'palette',
+          'blocks',
+          'folders',
+          'scripts',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.templateId is string
+        && data.templateId.size() <= 64
+        && isValidSkyPreset(data.skyPreset)
+        && data.blockCount is number
+        && data.blockCount >= 0
+        && data.blockCount <= 50000
+        && data.scriptCount is number
+        && data.scriptCount >= 0
+        && data.scriptCount <= 200
+        && isValidSpawnPoint(data.spawnPoint)
+        && data.palette is list
+        && data.palette.size() <= 512
+        && (data.palette.size() == 0 || (data.palette[0] is string && data.palette[0].size() <= 64))
+        && data.blocks is list
+        && data.blocks.size() <= 3000
+        && (data.blocks.size() == 0 || data.blocks[0] is map)
+        && data.folders is list
+        && data.folders.size() <= 50
+        && (data.folders.size() == 0 || data.folders[0] is map)
+        && data.scripts is list
+        && data.scripts.size() <= 50
+        && (data.scripts.size() == 0 || data.scripts[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasLinkedBloxdAccount(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Owner-only user profile containing private email + required linked Bloxd.io username
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'bloxdUsername',
+            'bloxdProfileUrl',
+            'displayName',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Cloud-saved Studio experiences belonging to this user
+      match /places/{placeId} {
+        allow get: if isValidId(userId)
+          && isValidId(placeId)
+          && isOwner(userId);
+
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(placeId)
+          && isOwner(userId)
+          && isValidSavedPlace(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasLinkedBloxdAccount(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(placeId)
+          && isOwner(userId)
+          && isValidSavedPlace(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasLinkedBloxdAccount(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'templateId',
+              'skyPreset',
+              'blockCount',
+              'scriptCount',
+              'spawnPoint',
+              'palette',
+              'blocks',
+              'folders',
+              'scripts',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(userId)
+          && isValidId(placeId)
+          && isOwner(userId);
+      }
+    }
+  }
+}

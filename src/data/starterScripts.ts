@@ -6,6 +6,31 @@ export const INITIAL_FOLDERS: StudioFolder[] = [
   { id: 'folder_utilities', name: 'World Utilities', isOpen: false },
 ];
 
+export const BLANK_BASEPLATE_SCRIPTS: StudioScript[] = [
+  {
+    id: 'script_index',
+    name: 'index.js',
+    folderId: null,
+    enabled: true,
+    language: 'javascript',
+    kind: 'index',
+    description: 'Main Bloxd.io entry point (index.js).',
+    code: `/**
+ * Bloxd.io Main Entry Point (index.js)
+ */
+
+onPlayerJoin = (playerId, fromGameReset) => {
+  const name = api.getEntityName(playerId);
+  api.broadcastMessage(name + " joined", { color: "yellow" });
+};
+
+tick = (ms) => {
+  // Runs 20 times per second (50ms timestep)
+};
+`,
+  },
+];
+
 export const INITIAL_SCRIPTS: StudioScript[] = [
   {
     id: 'script_index',

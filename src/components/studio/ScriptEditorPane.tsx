@@ -8,8 +8,6 @@ import {
   getBloxdTypesStatus,
 } from '../../utils/monacoSetup';
 
-ensureMonacoConfigured();
-
 export interface ScriptEditorController {
   toggleFind: () => void;
   toggleComment: () => void;
@@ -39,6 +37,7 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
   activeScriptIdRef.current = script.id;
 
   useEffect(() => {
+    ensureMonacoConfigured();
     let mounted = true;
     loadBloxdNodeModuleTypes().then((count) => {
       if (mounted) {
@@ -177,16 +176,17 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
   const virtualPath = `file:///workspace/${cleanFileName}_${script.id}.${ext}`;
 
   return (
-    <div className="flex-1 h-full w-full flex flex-col bg-white text-[#1f2328] relative overflow-hidden select-text">
+    <div className="flex-1 h-full w-full flex flex-col bg-black text-[#e2e8f0] relative overflow-hidden select-text">
       {/* Monaco VS Code Editor Canvas */}
-      <div className="flex-1 min-h-0 w-full relative">
+      <div className="flex-1 min-h-0 w-full relative bg-black">
         <Editor
           height="100%"
           width="100%"
           path={virtualPath}
           defaultLanguage={isTs ? 'typescript' : 'javascript'}
           language={isTs ? 'typescript' : 'javascript'}
-          theme="bloxd-studio-light"
+          theme="bloxd-studio-dark"
+          beforeMount={() => ensureMonacoConfigured()}
           value={script.code}
           onChange={(value) => {
             onChangeCode(script.id, value ?? '');
@@ -222,16 +222,16 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
       </div>
 
       {/* Bottom Editor Status Strip */}
-      <div className="h-5 px-3 bg-[#f8f9fa] border-t border-[#e5e7eb] flex items-center justify-between text-[10px] text-[#6b7280] select-none shrink-0">
+      <div className="h-6 px-3 bg-[#09090b] border-t border-[#27272a] flex items-center justify-between text-[10px] text-zinc-400 select-none shrink-0 font-mono">
         <div className="flex items-center gap-3">
-          <span>{isTs ? 'TypeScript' : 'JavaScript'} · Monaco Editor</span>
-          <span className="text-[#0078d4] font-medium">
+          <span className="text-zinc-300">{isTs ? 'TypeScript' : 'JavaScript'} · Bloxd GameApi Editor</span>
+          <span className="text-[#38bdf8] font-medium">
             {typesStatus.loadedCount > 0
               ? `@bloxd & @plugins types (${typesStatus.loadedCount}/${typesStatus.totalCount})`
-              : 'Loading @bloxd & @plugins types...'}
+              : 'Official @bloxd typings active'}
           </span>
         </div>
-        <span className="font-mono">
+        <span className="text-zinc-400">
           Ln {cursorLine}, Col {cursorCol} · {lineCount} lines
         </span>
       </div>

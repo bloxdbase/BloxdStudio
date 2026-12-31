@@ -37,13 +37,12 @@ import {
   AssistantVoxelAction,
   buildAssistantContext,
   normalizeAssistantResponse,
+  parseBuildBlockCommands,
   sanitizeScriptName,
   summarizeVoxelActions,
 } from '../../utils/assistantHelpers';
 import { ensureMonacoConfigured, loadBloxdNodeModuleTypes } from '../../utils/monacoSetup';
 import { MarkdownMessage } from './MarkdownMessage';
-
-ensureMonacoConfigured();
 
 interface AIAssistantPanelProps {
   isOpen: boolean;
@@ -88,12 +87,12 @@ interface Message {
   thinkingSteps?: string[];
 }
 
-const WELCOME_MESSAGE = `### Bloxd Studio AI Core Online
+const WELCOME_MESSAGE = `### Bloxd Studio AI Ready
 
-I am your active AI pair programmer and world architect. I think through problems, write official Bloxd **GameApi** code, build 3D voxel structures directly on **Place1**, and debug runtime errors just like ChatGPT.
+Tell me what game mechanic to script or what structure to build on **Place1**. I use official **Bloxd.io GameApi** parameters and can build directly with \`build_block_<block>(x, y, z)\` commands.
 
-- Ask me to write scripts, create shop items, or build custom biomes and parks.
-- Every response includes step-by-step reasoning and fully editable Monaco previews.`;
+- Example: \`build_block_generator_spawn_red(0, 1, 0)\` or \`build_block_stone_brick(-4, 0, -4, 4, 0, 4)\`
+- Ask for a full game (parkour, Bedwars, PvP, tycoon) and I will write runnable Bloxd.io code.`;
 
 const MODE_LABELS: Record<AssistantMode, string> = {
   code: 'New Script',
@@ -142,12 +141,15 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const [isWide, setIsWide] = useState(false);
+  const [autoApplyBuilds, setAutoApplyBuilds] = useState(true);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [lastSentTime, setLastSentTime] = useState(0);
 
   useEffect(() => {
     if (isOpen) {
+      ensureMonacoConfigured();
       loadBloxdNodeModuleTypes();
     }
   }, [isOpen]);
@@ -233,13 +235,50 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
   const handleSend = async (textToSend?: string, options?: { skipUserBubble?: boolean }) => {
     const promptText = (textToSend ?? input).trim();
     const now = Date.now();
-    if (!promptText || isLoading || now - lastSentTime < 1200) return;
+    if (!promptText || isLoading || now - lastSentTime < 400) return;
     setLastSentTime(now);
 
     setErrorMessage(null);
     setLastPrompt(promptText);
     if (!options?.skipUserBubble) {
       setInput('');
+      if (inputRef.current) {
+        inputRef.current.style.height = '84px';
+      }
+    }
+
+    if (!options?.skipUserBubble) {
+      const userMsg: Message = {
+        id: `${Date.now()}_u`,
+        sender: 'user',
+        text: promptText,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, userMsg]);
+    }
+
+    // Instant client-side execution when user runs direct `build_block_<block>` commands
+    const directBuildActions = parseBuildBlockCommands(
+      promptText,
+      hoverCoord || spawnPoint || { x: 0, y: 1, z: 0 }
+    );
+    const isPureBuildCommand =
+      directBuildActions.length > 0 &&
+      promptText.replace(/build_block_[a-zA-Z0-9_]+(\([^)]*\))?/g, '').replace(/[\s,;]/g, '').length === 0;
+
+    if (isPureBuildCommand) {
+      onApplyVoxelActions(directBuildActions, `Command: ${promptText.slice(0, 40)}`);
+      const aiMsg: Message = {
+        id: `${Date.now()}_a`,
+        sender: 'assistant',
+        mode: 'world',
+        text: `Executed **${directBuildActions.length} block placement${directBuildActions.length === 1 ? '' : 's'}** on **${worldName}** (press **Ctrl+Z** to undo).`,
+        actions: directBuildActions,
+        applied: true,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, aiMsg]);
+      return;
     }
 
     const historyPayload = messages
@@ -254,29 +293,10 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
           : m.text,
       }));
 
-    if (!options?.skipUserBubble) {
-      const userMsg: Message = {
-        id: `${Date.now()}_u`,
-        sender: 'user',
-        text: promptText,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages((prev) => [...prev, userMsg]);
-    }
-
     setIsLoading(true);
+    setCurrentThinkingStep('Reading workspace context and calling Bloxd Studio AI...');
 
     try {
-      // ChatGPT-style multi-stage thinking simulation
-      setCurrentThinkingStep('Analyzing Bloxd.io GameApi context & project state...');
-      await new Promise((r) => setTimeout(r, 450));
-
-      setCurrentThinkingStep('Formulating architectural approach & verifying callbacks...');
-      await new Promise((r) => setTimeout(r, 450));
-
-      setCurrentThinkingStep('Drafting executable code & world builder blueprint...');
-      await new Promise((r) => setTimeout(r, 400));
-
       const res = await fetch('/api/assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -293,6 +313,14 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
       }
 
       const normalized = normalizeAssistantResponse(payload, contextSnapshot);
+      const shouldAutoApply = autoApplyBuilds && normalized.actions.length > 0;
+      if (shouldAutoApply) {
+        const label = normalized.suggestedWorldName || promptText.slice(0, 32);
+        onApplyVoxelActions(normalized.actions, `AI Build: ${label}`);
+        if (normalized.suggestedWorldName) {
+          setWorldName(normalized.suggestedWorldName);
+        }
+      }
 
       const aiMsg: Message = {
         id: `${Date.now()}_a`,
@@ -305,15 +333,11 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
         draftScriptName: normalized.script ? sanitizeScriptName(normalized.script.name) : undefined,
         suggestedFolder: normalized.suggestedFolder,
         suggestedWorldName: normalized.suggestedWorldName,
-        applied: false,
+        applied: shouldAutoApply,
         scriptInserted: false,
         folderInserted: false,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        thinkingSteps: [
-          'Analyzed project context, active scripts, and Bloxd API catalog',
-          normalized.script ? 'Wrote robust event-driven script logic' : 'Designed world build blueprint',
-          'Verified zero invalid API calls (using official tick & GameApi)',
-        ],
+        thinkingSteps: normalized.thinkingSteps,
       };
 
       setMessages((prev) => [...prev, aiMsg]);
@@ -445,31 +469,26 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
   };
 
   const panelWidthClass = isWide
-    ? 'w-[90vw] sm:w-[520px] lg:w-[600px]'
-    : 'w-[86vw] sm:w-[350px] lg:w-[390px]';
+    ? 'w-[92vw] sm:w-[580px] lg:w-[700px]'
+    : 'w-[90vw] sm:w-[440px] lg:w-[480px]';
 
   return (
     <aside
       className={`h-full shrink-0 border-r border-[#27272a] bg-[#121214] flex flex-col overflow-hidden text-[#e2e8f0] transition-[width] duration-150 shadow-2xl ${panelWidthClass}`}
       aria-label="Bloxd Studio AI Dock"
     >
-      {/* ChatGPT-style Dark Header */}
-      <div className="px-3.5 py-3 bg-[#18181b] border-b border-[#27272a] flex items-center justify-between shrink-0 select-none">
+      {/* Bloxd.io Dark Header */}
+      <div className="px-4 py-3 bg-[#18181b] border-b border-[#27272a] flex items-center justify-between shrink-0 select-none">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-[#0284c7] via-[#059669] to-[#10b981] flex items-center justify-center text-white shadow-md shrink-0">
-            <Sparkles className="w-4 h-4 fill-white/80" />
+          <div className="w-7 h-7 rounded-lg bg-[#0284c7] flex items-center justify-center text-white shrink-0">
+            <Sparkles className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-xs text-white flex items-center gap-1.5">
-              <span className="tracking-tight text-sm font-bold text-white truncate">
-                Bloxd Studio AI
-              </span>
-              <span className="text-[9.5px] bg-[#064e3b] text-[#34d399] border border-[#059669]/60 px-1.5 py-0.5 rounded font-mono shrink-0">
-                ChatGPT Engine
-              </span>
+            <div className="tracking-tight text-sm font-bold text-white truncate">
+              Bloxd Studio AI
             </div>
-            <div className="text-[10px] text-zinc-400 truncate">
-              Autonomous Code, Thinking &amp; 3D Voxel Builder
+            <div className="text-[11px] text-zinc-400 truncate">
+              GameApi Coder &amp; build_block World Builder
             </div>
           </div>
         </div>
@@ -895,18 +914,17 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
               );
             })}
 
-            {/* ChatGPT-style Active Thinking Indicator */}
+            {/* Active Request Indicator */}
             {isLoading && (
               <div className="flex items-start gap-2 select-none">
-                <div className="bg-[#18181b] border border-[#27272a] rounded-2xl px-4 py-3 text-xs text-zinc-300 flex items-center gap-3 shadow-md">
-                  <div className="w-3 h-3 rounded-full bg-[#0284c7] animate-ping shrink-0" />
+                <div className="bg-[#18181b] border border-[#27272a] rounded-xl px-4 py-3 text-xs text-zinc-300 flex items-center gap-3">
+                  <Brain className="w-4 h-4 text-[#38bdf8] shrink-0" />
                   <div className="space-y-0.5">
-                    <div className="font-semibold text-white flex items-center gap-1.5">
-                      <Brain className="w-3.5 h-3.5 text-[#38bdf8] animate-pulse" />
-                      <span>Bloxd Studio AI is thinking &amp; generating...</span>
+                    <div className="font-semibold text-white">
+                      Bloxd Studio AI is working...
                     </div>
                     {currentThinkingStep && (
-                      <div className="text-[10.5px] text-zinc-400 font-mono">
+                      <div className="text-[11px] text-zinc-400">
                         {currentThinkingStep}
                       </div>
                     )}
@@ -954,34 +972,55 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
             ))}
           </div>
 
-          {/* ChatGPT-style Input Bar */}
-          <div className="p-3 bg-[#18181b] border-t border-[#27272a] flex items-end gap-2.5 shrink-0">
-            <textarea
-              rows={1}
-              placeholder={
-                activeScript
-                  ? `Ask Bloxd Studio AI to edit ${sanitizeScriptName(activeScript.name)} or code...`
-                  : 'Ask Bloxd Studio AI to write GameApi code, build your world, or debug...'
-              }
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend();
+          {/* Larger Bloxd.io-Style Chat Input Box */}
+          <div className="p-3.5 bg-[#18181b] border-t border-[#27272a] space-y-2 shrink-0">
+            <div className="flex items-end gap-2.5">
+              <textarea
+                ref={inputRef}
+                rows={3}
+                placeholder={
+                  activeScript
+                    ? `Tell Bloxd Studio AI how to edit ${sanitizeScriptName(activeScript.name)}, build with build_block_<block>(x,y,z), or write a game...`
+                    : 'Tell Bloxd Studio AI what to build (e.g. build_block_generator_spawn_red(0,1,0)) or what Bloxd.io game to code...'
                 }
-              }}
-              disabled={isLoading}
-              className="flex-1 bg-[#121214] border border-[#3f3f46] rounded-xl px-4 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#0284c7] transition-colors resize-none max-h-24 shadow-inner"
-            />
-            <button
-              onClick={() => handleSend()}
-              disabled={!input.trim() || isLoading}
-              className="p-2.5 bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-40 text-white rounded-xl transition-all shadow-md shrink-0 flex items-center justify-center"
-              title="Send to Bloxd Studio AI"
-            >
-              <Send className="w-4 h-4" />
-            </button>
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  e.target.style.height = 'auto';
+                  e.target.style.height = `${Math.min(220, Math.max(84, e.target.scrollHeight))}px`;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                disabled={isLoading}
+                className="flex-1 bg-[#121214] border border-[#3f3f46] rounded-xl px-4 py-3 text-[13px] leading-relaxed text-white placeholder-zinc-500 outline-none focus:border-[#0284c7] transition-colors resize-y min-h-[84px] max-h-[220px]"
+              />
+              <button
+                onClick={() => handleSend()}
+                disabled={!input.trim() || isLoading}
+                className="h-11 w-11 bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-40 text-white rounded-xl transition-colors shrink-0 flex items-center justify-center"
+                title="Send to Bloxd Studio AI (Enter)"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-zinc-400 select-none">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={autoApplyBuilds}
+                  onChange={(e) => setAutoApplyBuilds(e.target.checked)}
+                  className="accent-[#0284c7] rounded"
+                />
+                <span>Auto-apply builds to {worldName}</span>
+              </label>
+              <span className="font-mono text-[10px] text-zinc-500">
+                Enter send · Shift+Enter newline
+              </span>
+            </div>
           </div>
       </>
     </aside>
