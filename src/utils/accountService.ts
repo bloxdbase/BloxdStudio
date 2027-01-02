@@ -212,7 +212,7 @@ export async function saveCloudPlace(params: {
 
   const safeUid = sanitizeDocId(user.uid);
   const safePlaceId = sanitizeDocId(params.id);
-  const cleanName = (params.name.trim() || 'Place1').slice(0, PLACE_NAME_MAX);
+  const cleanName = (params.name.trim() || 'Your Bloxd World').slice(0, PLACE_NAME_MAX);
   const cleanTemplateId = (params.templateId || '').slice(0, 64);
   const cleanSky: SkyPreset = VALID_SKY_PRESETS.includes(params.skyPreset)
     ? params.skyPreset
@@ -339,7 +339,7 @@ export async function listCloudPlaces(uid: string): Promise<RecentPlaceSummary[]
       const sp = data.spawnPoint || { x: 0, y: 1, z: 0 };
       return {
         id: docSnap.id,
-        name: String(data.name || 'Place1'),
+        name: String(data.name || 'Your Bloxd World'),
         updatedAt: toEpochMs(data.updatedAt || data.createdAt),
         blockCount: Number(data.blockCount || 0),
         scriptCount: Number(data.scriptCount || 0),
@@ -408,7 +408,7 @@ export async function loadCloudPlace(uid: string, placeId: string): Promise<Load
 
     return {
       id: snap.id,
-      name: String(data.name || 'Place1'),
+      name: String(data.name || 'Your Bloxd World'),
       templateId: data.templateId ? String(data.templateId) : undefined,
       skyPreset: sky,
       spawnPoint: {

@@ -135,6 +135,57 @@ onBlockStandStart = (playerId, x, y, z, blockName) => {
 };`,
   },
   {
+    id: 'script_doublejump',
+    name: 'DoubleJumpAndFlight',
+    folderId: 'folder_parkour',
+    enabled: true,
+    description: 'Enables double jumping in midair with alt action / double jump and creative flight via chat command /fly.',
+    code: `/**
+ * Bloxd.io Double Jump & Flight System
+ * - Double tap jump / alt action to double jump in midair.
+ * - Type /fly or /creative in chat to toggle flight mode.
+ */
+
+const playerJumpCounts = new Map();
+const playerLastJumpTime = new Map();
+
+// Enable creative flight via chat command /fly
+playerCommand = (playerId, command) => {
+  const cmd = command.trim().toLowerCase();
+  if (cmd === "fly" || cmd === "flight") {
+    const isCreative = !api.getClientOption(playerId, "creative");
+    api.setClientOption(playerId, "creative", isCreative);
+    api.sendMessage(playerId, isCreative ? "Flight ENABLED (/fly)" : "Flight DISABLED", { color: "aqua" });
+    return true;
+  }
+  return false;
+};
+
+// Double jump handler on player alt action
+onPlayerAltAction = (playerId) => {
+  const now = Date.now();
+  const lastTime = playerLastJumpTime.get(playerId) || 0;
+  const count = playerJumpCounts.get(playerId) || 0;
+
+  if (now - lastTime < 350 && count < 2) {
+    api.applyImpulse(playerId, 0, 14.5, 0);
+    api.playSound(playerId, "jump_boing", 0.7, 1.4);
+    api.sendFlyingMiddleMessage(playerId, "Double Jump!", 1.5, 1000);
+    playerJumpCounts.set(playerId, count + 1);
+  } else {
+    playerLastJumpTime.set(playerId, now);
+    playerJumpCounts.set(playerId, 1);
+  }
+};
+
+// Reset jump count when standing on a block
+onBlockStandStart = (playerId, x, y, z, blockName) => {
+  playerJumpCounts.set(playerId, 0);
+};
+
+console.log("[Bloxd Studio] DoubleJumpAndFlight system loaded.");`,
+  },
+  {
     id: 'script_doortoggle',
     name: 'AutomaticDoorTrigger',
     folderId: 'folder_gameplay',
@@ -151,6 +202,7 @@ const DOOR_POS_2 = [2, 3, -3];
 let isDoorOpen = false;
 let doorTickMs = 0;
 
+/** @param {boolean} open */
 function setDoorState(open) {
   if (isDoorOpen === open) return;
   isDoorOpen = open;

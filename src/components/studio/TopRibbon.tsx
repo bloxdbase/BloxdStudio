@@ -33,17 +33,24 @@ import {
   Home,
   UserCircle2,
 } from 'lucide-react';
-import { ToolType, CameraMode, SkyPreset } from '../../types/bloxd';
+import { ToolType, CameraMode, SkyPreset, ScriptKind } from '../../types/bloxd';
 import { EXPLORER_CREATE_PRESETS } from '../../utils/shopHelper';
+import { BLOXD_GLOBAL_QUICK_INSERTS, BLOXD_NODE_MODULE_PRESETS } from '../../utils/monacoSetup';
+import bloxdAiLogo from '../../assets/images/bloxd_ai_logo_1798822175496.jpg';
 
 export type RibbonTabType =
+  | 'file'
   | 'home'
   | 'model'
+  | 'model2'
   | 'bloxd'
   | 'view'
   | 'publish'
   | 'monetise'
-  | 'download'
+  | 'mesh_entity'
+  | 'textures'
+  | 'toolbox'
+  | 'settings'
   | 'script';
 
 interface TopRibbonProps {
@@ -92,7 +99,12 @@ interface TopRibbonProps {
   onScriptToggleComment?: () => void;
   onScriptInsertTemplate?: (code: string) => void;
   onScriptInsertSnippet?: (code: string) => void;
-  onMonetiseInsert?: (code: string, suggestedScriptName: string, replace?: boolean) => void;
+  onMonetiseInsert?: (
+    code: string,
+    suggestedScriptName: string,
+    replace?: boolean,
+    kind?: ScriptKind
+  ) => void;
   onRunScriptOnPlace1?: () => void;
   onScriptAskAssistant?: () => void;
   onCloseActiveScript?: () => void;
@@ -102,14 +114,14 @@ interface TopRibbonProps {
 
 const SCRIPT_TEMPLATES: Record<string, { title: string; code: string }> = {
   place1Builder: {
-    title: 'Build Structure on Place1 (setBlockRect / setBlockWalls)',
-    code: `// Builds a Stone Brick shrine directly on Place1 when you click "Run on Place1" or Play Solo
+    title: 'Build Structure in Your Bloxd World (setBlockRect / setBlockWalls)',
+    code: `/* Builds a Stone Brick shrine directly in your Bloxd world when you click "Run on World" or Play Solo */
 api.setBlockRect([-3, 0, -10], [3, 0, -4], "Stone Bricks");
 api.setBlockWalls([-3, 1, -10], [3, 3, -4], "Maple Wood Planks", false, false);
 api.setBlockRect([-1, 1, -4], [1, 2, -4], "Air");
 api.setBlock([0, 3, -4], "Dim Lamp On");
 api.setBlock([0, 1, -7], "Block of Gold");
-api.log("Built shrine on Place1!");`,
+api.log("Built shrine in your Bloxd world!");`,
   },
   interact: {
     title: 'Interact (interactionPrompt)',
@@ -378,6 +390,281 @@ if (memberships.includes("vip")) {
   },
 ];
 
+const MESH_ENTITY_ACTIONS: Array<{
+  id: string;
+  label: string;
+  scriptName: string;
+  kind: ScriptKind;
+  apiName: string;
+  code: string;
+}> = [
+  {
+    id: 'box',
+    label: 'Box Mesh',
+    scriptName: 'BoxMeshEntity',
+    kind: 'mesh_entity_box',
+    apiName: 'api.attemptCreateMeshEntity("Box", ...)',
+    code: `// Create a Box Mesh Entity with api.attemptCreateMeshEntity
+const meshId = api.attemptCreateMeshEntity(
+  "Box",
+  {
+    width: 1.5,
+    height: 1.5,
+    depth: 1.5,
+    diffuseColor: [56, 189, 248],
+    autoRotate: true,
+  },
+  "BoxMesh",
+  { doPhysics: false }
+);
+if (meshId) {
+  const pos = api.getPosition(playerId);
+  api.setPosition(meshId, pos[0] + 2, pos[1] + 1, pos[2] - 3);
+}`,
+  },
+  {
+    id: 'bloxd_block',
+    label: 'BloxdBlock',
+    scriptName: 'BloxdBlockMesh',
+    kind: 'mesh_entity_block',
+    apiName: 'api.attemptCreateMeshEntity("BloxdBlock", ...)',
+    code: `// Create a BloxdBlock Mesh Entity with api.attemptCreateMeshEntity
+const blockMeshId = api.attemptCreateMeshEntity(
+  "BloxdBlock",
+  {
+    blockName: "Block of Gold",
+    size: 1.4,
+    autoRotate: true,
+  },
+  "FloatingGoldBlock"
+);
+if (blockMeshId) {
+  const pos = api.getPosition(playerId);
+  api.setPosition(blockMeshId, pos[0], pos[1] + 1.5, pos[2] - 4);
+}`,
+  },
+  {
+    id: 'person',
+    label: 'Person NPC',
+    scriptName: 'PersonMesh',
+    kind: 'mesh_entity_person',
+    apiName: 'api.attemptCreateMeshEntity("Person", ...)',
+    code: `// Create a Person NPC Mesh Entity with api.attemptCreateMeshEntity
+const npcId = api.attemptCreateMeshEntity(
+  "Person",
+  {
+    size: 1,
+    pose: "standing",
+  },
+  "GuideNPC"
+);
+if (npcId) {
+  const pos = api.getPosition(playerId);
+  api.setPosition(npcId, pos[0] - 2, pos[1], pos[2] - 3);
+  api.setTargetedPlayerSettingForEveryone(npcId, "interactable", true);
+  api.setTargetedPlayerSettingForEveryone(npcId, "interactionPrompt", "Talk to Guide");
+}`,
+  },
+  {
+    id: 'leaderboard',
+    label: 'Leaderboard',
+    scriptName: 'LeaderboardMesh',
+    kind: 'mesh_entity_leaderboard',
+    apiName: 'api.attemptCreateMeshEntity("Leaderboard", ...)',
+    code: `// Create a 3D Leaderboard Mesh Entity with api.attemptCreateMeshEntity
+const boardId = api.attemptCreateMeshEntity(
+  "Leaderboard",
+  {
+    leaderboard: "Wins",
+    title: "Top Players",
+    scoreLabel: "Wins",
+    size: 1,
+  },
+  "WinsLeaderboard"
+);
+if (boardId) {
+  const pos = api.getPosition(playerId);
+  api.setPosition(boardId, pos[0], pos[1] + 2, pos[2] - 5);
+}`,
+  },
+  {
+    id: 'particles',
+    label: 'Particle Emitter',
+    scriptName: 'ParticleEmitterMesh',
+    kind: 'mesh_entity_particles',
+    apiName: 'api.attemptCreateMeshEntity("ParticleEmitter", ...)',
+    code: `// Create a ParticleEmitter Mesh Entity with api.attemptCreateMeshEntity
+const emitterId = api.attemptCreateMeshEntity(
+  "ParticleEmitter",
+  {
+    texture: "square",
+    minLifeTime: 0.4,
+    maxLifeTime: 1.2,
+    minEmitPower: 1,
+    maxEmitPower: 3,
+    minSize: 0.15,
+    maxSize: 0.35,
+    gravity: [0, -1, 0],
+    velocityGradients: [],
+    colorGradients: [{ color: [56, 189, 248] }],
+    blendMode: 0,
+    width: 1,
+    height: 1,
+    depth: 1,
+    emitRate: 25,
+    emitterShape: "box",
+  },
+  "SparkleEmitter"
+);
+if (emitterId) {
+  const pos = api.getPosition(playerId);
+  api.setPosition(emitterId, pos[0], pos[1] + 1, pos[2] - 3);
+}`,
+  },
+  {
+    id: 'physics_box',
+    label: 'Physics Box',
+    scriptName: 'PhysicsMeshBox',
+    kind: 'mesh_entity_box',
+    apiName: 'api.attemptCreateMeshEntity("Box", ..., { doPhysics: true })',
+    code: `// Create a Physics-enabled Box Mesh Entity
+const crateId = api.attemptCreateMeshEntity(
+  "Box",
+  {
+    width: 1,
+    height: 1,
+    depth: 1,
+    texture: "Maple Wood Planks",
+  },
+  "PhysicsCrate",
+  { doPhysics: true, collidesEntities: true }
+);
+if (crateId) {
+  const pos = api.getPosition(playerId);
+  api.setPosition(crateId, pos[0], pos[1] + 2, pos[2] - 3);
+}`,
+  },
+  {
+    id: 'update_mesh',
+    label: 'Update Mesh',
+    scriptName: 'MeshEntityUpdater',
+    kind: 'mesh_entity',
+    apiName: 'api.updateMeshEntity(eId, type, opts)',
+    code: `// Update an existing Mesh Entity created with api.attemptCreateMeshEntity
+api.updateMeshEntity(meshId, "Box", {
+  width: 2,
+  height: 2,
+  depth: 2,
+  diffuseColor: [34, 197, 94],
+});`,
+  },
+  {
+    id: 'delete_mesh',
+    label: 'Delete Mesh',
+    scriptName: 'MeshEntityCleaner',
+    kind: 'mesh_entity',
+    apiName: 'api.deleteMeshEntity(eId)',
+    code: `// Remove a Mesh Entity from the world
+api.deleteMeshEntity(meshId);`,
+  },
+];
+
+const MESH_ENTITY_TEMPLATES: Record<
+  string,
+  { title: string; scriptName: string; kind: ScriptKind; code: string }
+> = {
+  floatingPrize: {
+    title: 'Rotating Prize BloxdBlock (attemptCreateMeshEntity)',
+    scriptName: 'FloatingPrizeMesh',
+    kind: 'mesh_entity_block',
+    code: `// Spawns a rotating Prize Block using api.attemptCreateMeshEntity
+let prizeMeshId = null;
+
+onPlayerJoin = (playerId) => {
+  if (!prizeMeshId) {
+    const pos = api.getPosition(playerId);
+    prizeMeshId = api.attemptCreateMeshEntity(
+      "BloxdBlock",
+      {
+        blockName: "Block of Gold",
+        size: 1.5,
+        autoRotate: true,
+      },
+      "PrizeBlock"
+    );
+    if (prizeMeshId) {
+      api.setPosition(prizeMeshId, pos[0], pos[1] + 2, pos[2] - 4);
+      api.setTargetedPlayerSettingForEveryone(prizeMeshId, "interactable", true);
+      api.setTargetedPlayerSettingForEveryone(prizeMeshId, "interactionPrompt", "Claim Prize");
+    }
+  }
+};
+
+onPlayerAltAction = (playerId, _x, _y, _z, _block, targetEId) => {
+  if (prizeMeshId && targetEId === prizeMeshId) {
+    api.giveItem(playerId, "Gold Coin", 10);
+    api.sendFlyingMiddleMessage(playerId, "+10 Gold Coins!", 2, 1600);
+    api.deleteMeshEntity(prizeMeshId);
+    prizeMeshId = null;
+  }
+};`,
+  },
+  npcGuide: {
+    title: 'Interactive NPC Guide (Person + interactionPrompt)',
+    scriptName: 'NPCGuideMesh',
+    kind: 'mesh_entity_person',
+    code: `// Spawns an interactive Person Mesh Entity using api.attemptCreateMeshEntity
+let npcId = null;
+
+onPlayerJoin = (playerId) => {
+  if (!npcId) {
+    const pos = api.getPosition(playerId);
+    npcId = api.attemptCreateMeshEntity(
+      "Person",
+      { size: 1, pose: "standing" },
+      "StudioGuide"
+    );
+    if (npcId) {
+      api.setPosition(npcId, pos[0] + 2, pos[1], pos[2] - 4);
+      api.setTargetedPlayerSettingForEveryone(npcId, "interactable", true);
+      api.setTargetedPlayerSettingForEveryone(npcId, "interactionPrompt", "Talk to Guide");
+    }
+  }
+};
+
+onPlayerAltAction = (playerId, _x, _y, _z, _block, targetEId) => {
+  if (npcId && targetEId === npcId) {
+    api.sendMessage(playerId, "Guide: Welcome to your Bloxd world! Good luck exploring!", { color: "aqua" });
+  }
+};`,
+  },
+  physicsCrates: {
+    title: 'Alt-Action Physics Box Spawner (Box + doPhysics)',
+    scriptName: 'PhysicsBoxSpawner',
+    kind: 'mesh_entity_box',
+    code: `// Spawns physics-enabled Box Mesh Entities on Alt-Action
+onPlayerAttemptAltAction = (playerId, x, y, z) => {
+  if (x === undefined || y === undefined || z === undefined) return;
+  const crateId = api.attemptCreateMeshEntity(
+    "Box",
+    {
+      width: 1,
+      height: 1,
+      depth: 1,
+      texture: "Maple Wood Planks",
+    },
+    "PhysicsCrate",
+    { doPhysics: true, collidesEntities: true },
+    playerId
+  );
+  if (crateId) {
+    api.setPosition(crateId, x, y + 1.6, z);
+    api.applyImpulse(crateId, 0, 5, 0);
+  }
+};`,
+  },
+};
+
 const TICK_SNIPPET = `// Bloxd.io repeating timer using tick (api.setInterval does not exist)
 let elapsedMs = 0;
 
@@ -407,6 +694,50 @@ const ON_ALT_ACTION_SNIPPET = `onPlayerAttemptAltAction = (playerId, x, y, z, bl
   const entityId = targetEId;
   api.setTargetedPlayerSettingForEveryone(entityId, "interactionPrompt", "Interact");
 };`;
+
+const COMMENT_SNIPPETS: Array<{ id: string; label: string; title: string; code: string }> = [
+  {
+    id: 'jsdoc',
+    label: 'JSDoc Comment',
+    title: 'Insert a JSDoc documentation block (/** ... */)',
+    code: `/**
+ * Description
+ */`,
+  },
+  {
+    id: 'jsdoc_fn',
+    label: 'JSDoc Function',
+    title: 'Insert a JSDoc function comment with @param and @returns',
+    code: `/**
+ * Describes what this function does.
+ * @param {string} playerId
+ * @returns {void}
+ */`,
+  },
+  {
+    id: 'multiline',
+    label: 'Multiline Comment',
+    title: 'Insert a multiline block comment (/* ... */)',
+    code: `/*
+ * Multiline comment
+ * (Bloxd does not support single-line // comments)
+ */`,
+  },
+  {
+    id: 'section',
+    label: 'Section Header',
+    title: 'Insert a multiline section header comment',
+    code: `/* ========================================
+ * SECTION TITLE
+ * ======================================== */`,
+  },
+  {
+    id: 'inline_block',
+    label: 'Inline Block /* */',
+    title: 'Insert a short inline block comment',
+    code: `/* note */`,
+  },
+];
 
 export const TopRibbon: React.FC<TopRibbonProps> = ({
   worldName,
@@ -463,13 +794,18 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
 
   const ribbonTabs: Array<{ id: RibbonTabType; label: string }> = [
+    { id: 'file', label: 'FILE' },
     { id: 'home', label: 'HOME' },
     { id: 'model', label: 'MODEL' },
+    { id: 'model2', label: 'MODEL' },
     { id: 'bloxd', label: 'BLOXD' },
     { id: 'view', label: 'VIEW' },
     { id: 'publish', label: 'PUBLISH' },
     { id: 'monetise', label: 'MONETISE' },
-    { id: 'download', label: 'DOWNLOAD' },
+    { id: 'mesh_entity', label: 'MESH ENTITY' },
+    { id: 'textures', label: 'TEXTURES' },
+    { id: 'toolbox', label: 'TOOLBOX / GALLERY' },
+    { id: 'settings', label: 'GAME SETTINGS' },
     ...(hasActiveScript ? [{ id: 'script' as const, label: 'SCRIPT' }] : []),
   ];
 
@@ -488,7 +824,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
               aria-label="Bloxd Studio Home"
             >
               <img
-                src="/assets/aistudio/bloxd_studio_logo_9c6320de.png"
+                src="./assets/aistudio/bloxd_studio_logo_9c6320de.png"
                 alt="Bloxd Studio logo"
                 className="w-6 h-6 object-contain"
                 draggable={false}
@@ -594,7 +930,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             <button
               onClick={() => setIsEditingName(true)}
               className="text-zinc-200 hover:text-white hover:bg-[#202024] px-2 py-0.5 rounded transition-colors font-medium text-xs"
-              title="Click to rename place"
+              title="Click to rename your Bloxd world"
             >
               {worldName} - Bloxd Studio
             </button>
@@ -626,7 +962,13 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
             }`}
             title="Toggle Bloxd Studio AI Side Dock"
           >
-            <Sparkles className="w-3 h-3" />
+            <img
+              src={bloxdAiLogo}
+              alt="Bloxd Studio AI"
+              referrerPolicy="no-referrer"
+              className="w-4 h-4 rounded-[3px] object-cover border border-sky-500/40 shrink-0"
+              draggable={false}
+            />
             <span>Bloxd Studio AI</span>
           </button>
 
@@ -643,32 +985,45 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
       {/* Ribbon Tab Strip */}
       <div className="flex items-center justify-between px-3 bg-[#18181b] border-b border-[#27272a]">
         <nav className="flex items-center gap-0.5 text-[11px]">
-          <button
-            onClick={onOpenImport}
-            className="px-3 py-1 font-medium text-zinc-400 hover:text-white hover:bg-[#202024] transition-colors"
-            title="Import .bx, .bloxdschem, or 3D model (.glb, .gltf, .obj, .stl, .ply, .fbx, .rblx → blocks)"
-          >
-            FILE
-          </button>
           {ribbonTabs.map((tab) => {
             const isScript = tab.id === 'script';
             const isMonetise = tab.id === 'monetise';
+            const isMeshEntity = tab.id === 'mesh_entity';
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  if (tab.id === 'file') {
+                    onOpenImport();
+                  } else if (tab.id === 'textures') {
+                    onOpenTexturePack();
+                    setActiveTab('textures');
+                  } else if (tab.id === 'toolbox') {
+                    onOpenCommunity();
+                    setActiveTab('toolbox');
+                  } else if (tab.id === 'settings') {
+                    onOpenSettings();
+                    setActiveTab('settings');
+                  } else {
+                    setActiveTab(tab.id);
+                  }
+                }}
                 className={`px-3 py-1 font-medium transition-colors border-b-2 -mb-px ${
                   isActive
                     ? isScript
                       ? 'border-[#38bdf8] text-[#38bdf8] bg-[#202024]'
                       : isMonetise
                       ? 'border-amber-400 text-amber-300 bg-amber-950/40'
+                      : isMeshEntity
+                      ? 'border-teal-400 text-teal-300 bg-teal-950/40'
                       : 'border-[#38bdf8] text-white bg-[#202024]'
                     : isScript
                     ? 'border-transparent text-[#38bdf8] hover:bg-[#202024]'
                     : isMonetise
                     ? 'border-transparent text-amber-400 hover:bg-amber-950/30'
+                    : isMeshEntity
+                    ? 'border-transparent text-teal-400 hover:bg-teal-950/30'
                     : 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-[#202024]'
                 }`}
               >
@@ -710,6 +1065,71 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
 
       {/* Ribbon Toolbar Shelf */}
       <div className="px-3 py-1.5 bg-[#151518] flex items-center gap-2 overflow-x-auto min-h-[60px]">
+        {activeTab === 'file' && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenImport}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-medium"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Import .bx / .bloxdschem / 3D Model</span>
+            </button>
+            <button
+              onClick={onOpenExport}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Export .bx</span>
+            </button>
+            <button
+              onClick={onNewWorld}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium"
+            >
+              <Plus className="w-3.5 h-3.5 text-amber-400" />
+              <span>New World</span>
+            </button>
+          </div>
+        )}
+        {activeTab === 'textures' && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenTexturePack}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-xs font-medium"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Manage Texture Pack ({texturePackName})</span>
+            </button>
+          </div>
+        )}
+        {activeTab === 'toolbox' && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenCommunity}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-medium"
+            >
+              <Globe2 className="w-3.5 h-3.5" />
+              <span>Open Toolbox / Community Gallery</span>
+            </button>
+            <button
+              onClick={onOpenPrefabs}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium"
+            >
+              <Box className="w-3.5 h-3.5 text-amber-400" />
+              <span>Prefabs Library</span>
+            </button>
+          </div>
+        )}
+        {activeTab === 'settings' && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenSettings}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-medium"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>World Settings &amp; Environment</span>
+            </button>
+          </div>
+        )}
         {activeTab === 'home' && (
           <>
             {/* Tools Group */}
@@ -1013,7 +1433,13 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     : 'bg-[#18181b] border-[#3f3f46] text-zinc-300 hover:bg-[#27272a]'
                 }`}
               >
-                <Sparkles className="w-3 h-3" />
+                <img
+                  src={bloxdAiLogo}
+                  alt="Bloxd Studio AI"
+                  referrerPolicy="no-referrer"
+                  className="w-4 h-4 rounded-[3px] object-cover border border-sky-500/40 shrink-0"
+                  draggable={false}
+                />
                 <span>Bloxd Studio AI</span>
               </button>
               <button
@@ -1224,55 +1650,88 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           </>
         )}
 
-        {/* ---------------- DOWNLOAD TAB ---------------- */}
-        {activeTab === 'download' && (
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 pr-3 border-r border-[#27272a]">
-              <button
-                onClick={() => onOpenDesktopDownload?.('windows')}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-semibold transition-colors"
-                title="Download Bloxd Studio for Windows (10/11)"
-              >
-                <Monitor className="w-3.5 h-3.5" />
-                <span>Windows</span>
-                <span className="text-[10px] bg-emerald-600/90 text-white px-1.5 py-0.2 rounded">
-                  Ready
-                </span>
-              </button>
-
-              <button
-                onClick={() => onOpenDesktopDownload?.('mac')}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-semibold transition-colors"
-                title="Download Bloxd Studio for macOS (Apple Silicon & Intel)"
-              >
-                <Laptop className="w-3.5 h-3.5" />
-                <span>macOS</span>
-                <span className="text-[10px] bg-emerald-600/90 text-white px-1.5 py-0.2 rounded">
-                  Ready
-                </span>
-              </button>
-
-              <button
-                onClick={() => onOpenDesktopDownload?.('linux')}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-300 rounded text-xs font-medium transition-colors"
-                title="Linux Desktop Package (Coming Soon)"
-              >
-                <Terminal className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Linux</span>
-                <span className="text-[10px] bg-amber-950/70 text-amber-300 border border-amber-700/60 px-1.5 py-0.2 rounded">
-                  Coming Soon
-                </span>
-              </button>
+        {/* ---------------- MESH ENTITY TAB (attemptCreateMeshEntity) ---------------- */}
+        {activeTab === 'mesh_entity' && (
+          <>
+            {/* Create Mesh Entity Types */}
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
+              {MESH_ENTITY_ACTIONS.slice(0, 5).map((action) => (
+                <button
+                  key={action.id}
+                  onClick={() =>
+                    onMonetiseInsert?.(action.code, action.scriptName, false, action.kind)
+                  }
+                  className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-teal-950/60 transition-colors"
+                  title={action.apiName}
+                >
+                  <i
+                    className={`${
+                      action.id === 'box'
+                        ? 'fa-solid fa-cube text-teal-400'
+                        : action.id === 'bloxd_block'
+                        ? 'fa-solid fa-cubes text-amber-400'
+                        : action.id === 'person'
+                        ? 'fa-solid fa-person text-sky-400'
+                        : action.id === 'leaderboard'
+                        ? 'fa-solid fa-ranking-star text-emerald-400'
+                        : 'fa-solid fa-wand-magic-sparkles text-violet-400'
+                    } text-sm mb-0.5`}
+                  />
+                  <span>{action.label}</span>
+                </button>
+              ))}
             </div>
 
-            <button
-              onClick={() => onOpenDesktopDownload?.('mac')}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#18181b] hover:bg-[#27272a] border border-[#3f3f46] text-zinc-200 rounded text-xs font-medium transition-colors"
-            >
-              <MonitorDown className="w-3.5 h-3.5 text-[#38bdf8]" />
-              <span>Desktop Installers &amp; Guide</span>
-            </button>
-          </div>
+            {/* Physics, Update & Delete Mesh Entity */}
+            <div className="flex items-center gap-1 pr-3 border-r border-[#27272a]">
+              {MESH_ENTITY_ACTIONS.slice(5).map((action) => (
+                <button
+                  key={action.id}
+                  onClick={() =>
+                    onMonetiseInsert?.(action.code, action.scriptName, false, action.kind)
+                  }
+                  className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
+                  title={action.apiName}
+                >
+                  <i
+                    className={`${
+                      action.id === 'physics_box'
+                        ? 'fa-solid fa-box-open text-orange-400'
+                        : action.id === 'update_mesh'
+                        ? 'fa-solid fa-pen-to-square text-cyan-400'
+                        : 'fa-solid fa-trash-can text-rose-400'
+                    } text-sm mb-0.5`}
+                  />
+                  <span>{action.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Full attemptCreateMeshEntity Starter Templates */}
+            <div className="flex items-center gap-2">
+              <select
+                onChange={(e) => {
+                  const key = e.target.value;
+                  const tmpl = MESH_ENTITY_TEMPLATES[key];
+                  if (tmpl && onMonetiseInsert) {
+                    onMonetiseInsert(tmpl.code, tmpl.scriptName, true, tmpl.kind);
+                  }
+                  e.target.value = '';
+                }}
+                defaultValue=""
+                className="bg-[#18181b] border border-teal-700/70 rounded px-2 py-1 text-xs text-teal-200 font-medium outline-none hover:border-teal-400"
+              >
+                <option value="" disabled>
+                  Full Mesh Entity Template...
+                </option>
+                {Object.entries(MESH_ENTITY_TEMPLATES).map(([k, t]) => (
+                  <option key={k} value={k}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
         )}
 
         {activeTab === 'script' && (
@@ -1298,11 +1757,58 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
               <button
                 onClick={onScriptToggleComment}
                 className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
-                title="Toggle Comment"
+                title="Toggle Multiline Comment (/* ... */) — Bloxd doesn't support //"
               >
                 <MessageSquareCode className="w-4 h-4 mb-0.5 text-emerald-400" />
-                <span>Comment</span>
+                <span>/* */</span>
               </button>
+            </div>
+
+            {/* COMMENTS Category (JSDoc & Multiline — Bloxd does not support //) */}
+            <div className="flex items-center gap-1.5 pr-3 border-r border-[#27272a]">
+              <span
+                className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400/90"
+                title="Bloxd does not support single-line comments (//). Use JSDoc or Multiline block comments."
+              >
+                Comments
+              </span>
+              <button
+                onClick={() => onScriptInsertSnippet?.(COMMENT_SNIPPETS[0].code)}
+                className="flex flex-col items-center justify-center px-2 py-1 rounded text-[11px] text-emerald-300 hover:bg-emerald-950/60 transition-colors"
+                title={COMMENT_SNIPPETS[0].title}
+              >
+                <span className="font-mono text-[11px] font-semibold leading-tight mb-0.5">/** */</span>
+                <span>JSDoc</span>
+              </button>
+              <button
+                onClick={() => onScriptInsertSnippet?.(COMMENT_SNIPPETS[2].code)}
+                className="flex flex-col items-center justify-center px-2 py-1 rounded text-[11px] text-zinc-300 hover:bg-[#27272a] transition-colors"
+                title={COMMENT_SNIPPETS[2].title}
+              >
+                <span className="font-mono text-[11px] font-semibold leading-tight mb-0.5">/* */</span>
+                <span>Multiline</span>
+              </button>
+              <select
+                onChange={(e) => {
+                  const snippet = COMMENT_SNIPPETS.find((c) => c.id === e.target.value);
+                  if (snippet) {
+                    onScriptInsertSnippet?.(snippet.code);
+                  }
+                  e.target.value = '';
+                }}
+                defaultValue=""
+                className="bg-[#18181b] border border-emerald-800/70 rounded px-2 py-1 text-xs text-emerald-300 outline-none hover:border-emerald-400"
+                title="Insert JSDoc or Multiline comment (Bloxd does not support //)"
+              >
+                <option value="" disabled>
+                  + Comment...
+                </option>
+                {COMMENT_SNIPPETS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Insert Bloxd Snippets Group */}
@@ -1396,6 +1902,28 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                   e.target.value = '';
                 }}
                 defaultValue=""
+                className="bg-[#18181b] border border-teal-800/70 rounded px-2 py-1 text-xs text-teal-300 outline-none hover:border-teal-400"
+                title="Insert attemptCreateMeshEntity snippet"
+              >
+                <option value="" disabled>
+                  + Mesh Entity...
+                </option>
+                {EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('mesh_entity')).map((p) => (
+                  <option key={p.kind} value={p.kind}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                onChange={(e) => {
+                  const preset = EXPLORER_CREATE_PRESETS.find((p) => p.kind === e.target.value);
+                  if (preset) {
+                    onScriptInsertSnippet?.(preset.defaultCode(preset.defaultName));
+                  }
+                  e.target.value = '';
+                }}
+                defaultValue=""
                 className="bg-[#18181b] border border-rose-800/70 rounded px-2 py-1 text-xs text-rose-300 outline-none hover:border-rose-400"
                 title="Insert Alt Action callback snippet"
               >
@@ -1407,6 +1935,43 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                     {p.label}
                   </option>
                 ))}
+              </select>
+
+              <select
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const globalItem = BLOXD_GLOBAL_QUICK_INSERTS.find((g) => `global:${g.id}` === val);
+                  if (globalItem) {
+                    onScriptInsertSnippet?.(globalItem.snippet);
+                  } else {
+                    const pkg = BLOXD_NODE_MODULE_PRESETS.find((p) => p.id === val);
+                    if (pkg) {
+                      onScriptInsertSnippet?.(pkg.importSnippet);
+                    }
+                  }
+                  e.target.value = '';
+                }}
+                defaultValue=""
+                className="bg-[#18181b] border border-cyan-800/70 rounded px-2 py-1 text-xs text-cyan-300 outline-none hover:border-[#38bdf8]"
+                title="Insert @bloxd global callback or @plugins import onto active script"
+              >
+                <option value="" disabled>
+                  + Globals...
+                </option>
+                <optgroup label="Bloxd Globals (@bloxd/globals.d.ts)">
+                  {BLOXD_GLOBAL_QUICK_INSERTS.map((g) => (
+                    <option key={g.id} value={`global:${g.id}`}>
+                      {g.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Imports (@bloxd & @plugins)">
+                  {BLOXD_NODE_MODULE_PRESETS.map((pkg) => (
+                    <option key={pkg.id} value={pkg.id}>
+                      {pkg.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
@@ -1437,10 +2002,10 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 <button
                   onClick={onRunScriptOnPlace1}
                   className="flex flex-col items-center justify-center px-2.5 py-1 rounded text-[11px] text-emerald-300 font-semibold hover:bg-emerald-950/60 border border-transparent hover:border-emerald-700/70 transition-colors"
-                  title="Run active script directly on Place1 (applies api.setBlock / api.setBlockRect / api.setBlockWalls with Undo)"
+                  title="Run active script directly in your Bloxd world (applies api.setBlock / api.setBlockRect / api.setBlockWalls with Undo)"
                 >
                   <i className="fa-solid fa-cubes text-sm mb-0.5 text-emerald-400" />
-                  <span>Run on Place1</span>
+                  <span>Run on World</span>
                 </button>
               )}
 
@@ -1464,7 +2029,13 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
                 onClick={onScriptAskAssistant}
                 className="flex items-center gap-1.5 px-2.5 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded text-xs font-medium"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <img
+                  src={bloxdAiLogo}
+                  alt="Bloxd Studio AI"
+                  referrerPolicy="no-referrer"
+                  className="w-4 h-4 rounded-[3px] object-cover border border-sky-200/50 shrink-0"
+                  draggable={false}
+                />
                 <span>Ask Bloxd Studio AI</span>
               </button>
               {onCloseActiveScript && (

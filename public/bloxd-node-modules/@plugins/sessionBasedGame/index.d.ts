@@ -11,6 +11,8 @@ declare class SessionBasedGame<TeamInfo extends BaseTeamInfo, MapInfo extends Ba
     private startGameAt;
     private endGameAt;
     private mapVoter;
+    /** Bumped by each loadMap, so a paste or clear still waiting on a chunk to load can't overwrite the next map */
+    private mapLoadGeneration;
     messageColours: {
         error: string;
         success: string;
@@ -41,6 +43,11 @@ declare class SessionBasedGame<TeamInfo extends BaseTeamInfo, MapInfo extends Ba
     checkWin(): void;
     onPlayerChat(playerId: PlayerId, message: string): _bloxd.ChatTags;
     onPlayerBoughtShopItem(playerId: PlayerId, categoryKey: string, itemKey: string): void;
+    /**
+     * A match's spectators may not hit mobs: each new mob turns every player's canAttack on for it, so the spectator's own
+     * canAttack settings can't stop them. Lobby players, who also carry isSpectating, still may.
+     */
+    onPlayerDamagingMob(playerId: PlayerId): "preventDamage" | undefined;
     tick(): void;
     private getTeamsAlive;
     private updateTimeTillStart;

@@ -16,11 +16,13 @@ import {
   ArrowRightLeft,
   Save,
   UserCircle2,
+  Download,
 } from 'lucide-react';
 import { PrefabItem } from '../../types/bloxd';
 import { BloxdAccount } from '../../utils/bloxdAccount';
 import { BLOXD_PREFABS } from '../../data/prefabs';
 import { RecentPlaceSummary, formatRelativeTime } from '../../utils/recentPlaces';
+import { isDesktopApp } from '../../utils/environment';
 
 import heroMeadowImg from '../../assets/images/hero_bloxd_meadow_1798720657999.jpg';
 import watchtowerImg from '../../assets/images/tpl_watchtower_1798720658937.jpg';
@@ -194,6 +196,8 @@ export interface StudioHomePageProps {
   onOpenTexturePack: () => void;
   onOpenCommunity: () => void;
   onOpenConverter: () => void;
+  onOpenDownload?: () => void;
+  onOpenRobloxToBloxd?: () => void;
   account: BloxdAccount | null;
   onOpenAccount: () => void;
 }
@@ -214,6 +218,8 @@ export const StudioHomePage: React.FC<StudioHomePageProps> = ({
   onOpenTexturePack,
   onOpenCommunity,
   onOpenConverter,
+  onOpenDownload,
+  onOpenRobloxToBloxd,
   account,
   onOpenAccount,
 }) => {
@@ -286,7 +292,7 @@ export const StudioHomePage: React.FC<StudioHomePageProps> = ({
           {/* Brand Header */}
           <div className="h-14 px-4 flex items-center gap-2.5 border-b border-[#27272a] shrink-0">
             <img
-              src="/assets/aistudio/bloxd_studio_logo_9c6320de.png"
+              src="./assets/aistudio/bloxd_studio_logo_9c6320de.png"
               alt="Bloxd Studio"
               className="w-7 h-7 object-contain shrink-0"
               draggable={false}
@@ -374,6 +380,26 @@ export const StudioHomePage: React.FC<StudioHomePageProps> = ({
             <ImageIcon className="w-4 h-4 text-zinc-500 shrink-0" />
             <span>Textures & Shaders</span>
           </button>
+          {onOpenRobloxToBloxd && (
+            <button
+              type="button"
+              onClick={onOpenRobloxToBloxd}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-emerald-400 hover:bg-[#1f1f24] hover:text-emerald-300 transition-colors whitespace-nowrap"
+            >
+              <ArrowRightLeft className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>Roblox → Bloxd</span>
+            </button>
+          )}
+          {!isDesktopApp() && onOpenDownload && (
+            <button
+              type="button"
+              onClick={onOpenDownload}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-[#38bdf8] hover:bg-[#1f1f24] hover:text-white transition-colors whitespace-nowrap"
+            >
+              <Download className="w-4 h-4 text-[#38bdf8] shrink-0" />
+              <span>Download Desktop App</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -866,7 +892,7 @@ export const StudioHomePage: React.FC<StudioHomePageProps> = ({
                         Import 3D Models & Community Builds
                       </h3>
                       <p className="text-xs text-zinc-400 leading-relaxed">
-                        Bring in .glb, .gltf, .obj, or .rblx/.rbxlx worlds and voxelize them directly onto Place1, or browse ready-made community builds.
+                        Bring in .glb, .gltf, .obj, or .rblx/.rbxlx worlds and voxelize them directly onto your Bloxd world, or browse ready-made community builds.
                       </p>
                     </div>
                     <button

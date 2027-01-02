@@ -146,7 +146,13 @@ export type ScriptKind =
   | 'entity_interact_prompt'
   | 'alt_on_player_click'
   | 'alt_on_player_alt_action'
-  | 'alt_on_player_attempt_alt_action';
+  | 'alt_on_player_attempt_alt_action'
+  | 'mesh_entity'
+  | 'mesh_entity_box'
+  | 'mesh_entity_block'
+  | 'mesh_entity_person'
+  | 'mesh_entity_leaderboard'
+  | 'mesh_entity_particles';
 
 export interface ShopItemParams {
   itemKey: string;
@@ -168,6 +174,7 @@ export interface StudioScript {
   code: string;
   enabled: boolean;
   folderId?: string | null;
+  parentScriptId?: string | null;
   description?: string;
   language?: ScriptLanguage;
   kind?: ScriptKind;

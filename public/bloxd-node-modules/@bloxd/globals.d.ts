@@ -52,19 +52,32 @@ import type {
 	CameraPlayerFacing,
 	CameraPlayerLook,
 	CameraTarget,
+	CameraFollowAnchor,
 	CameraOffsetSpace,
 	CameraPathKeyframe,
 	ShopCategoryKey,
 	ShopItemKey,
 	ShopItem,
 	ShopItemUserInput,
+	SmpShopItemMeta,
+	SmpListingFeeRule,
+	LoadoutShopItemMeta,
+	LoadoutGunClass,
+	BedwarsShopItemMeta,
+	BedwarsBoardStat,
 	SchematicId,
 	ShopItemBadgeType,
 	ShopCategoryConfig,
+	SmpShopCategoryKind,
+	LoadoutShopCategory,
+	BedwarsShopCategory,
+	BedwarsShopTab,
 	OtherEntitySetting,
 	EntityMeshScalingMap,
 	EntityNamedNode,
 	PlayerMeshNamedNode,
+	ColourOrGradient,
+	LinearGradient,
 	LobbyLeaderboardValues,
 	ChatTags,
 	NameTagInfo,
@@ -182,6 +195,7 @@ import type {
 	LeaderboardMeshOpts,
 	CosmeticType,
 	CosmeticName,
+	LeaderboardWindow,
 	QTEType,
 	QTEClientParameters,
 	QTEParametersForType,
@@ -198,7 +212,6 @@ import type {
 	RhythmClickQteState,
 	QTERequestId,
 	UiRequestId,
-	PurchasePromptOutcome,
 	IngameIconName,
 	InbuiltEffectInfo,
 	PlayerPhysicsState,
@@ -237,9 +250,12 @@ import type {
 	QueuedCommandId,
 	QueuedStatusString,
 	UiRequestClientParameters,
+	CreatorProductInfo,
+	CreatorMembershipInfo,
 	MultiBlockInfo,
 	DamageInfo,
 	BoughtShopItem,
+	CreatorPurchasePromptOutcome,
 	OnPlayerChatObjectResponse,
 	ChatMessageObject,
 	FishingAttemptOptions,
@@ -292,7 +308,7 @@ declare global {
 	var onClose: (serverIsShuttingDown: boolean) => void
 
 	/**
-	 * Called when a player joins the lobby
+	 * Called when a player joins the lobby. A player shown an ad as they join holds their place in the lobby during it, but only joins, and is only in getPlayerIds, once it ends, unless the game turns that off (api.setJoinsWaitForAds)
 	 * @param playerId - The id of the player that joined
 	 * @param fromGameReset - Whether this call is from a game reset (used by SessionBasedGame)
 	 */
@@ -322,8 +338,10 @@ declare global {
 	var onRespawnRequest: (playerId: string) => true | void | number[]
 
 	/**
-	 * Called when a player sends a command
+	 * Called when a player sends a command, except staff in admin mode, whose commands world code never sees
+	 * Return true when the command was handled. Return nothing for any other: any value, false too, stops the game's own commands (e.g. /spawn) running.
 	 * A message world code sends while handling the command that ends with the player's name and then the command, its arguments or what follows its first argument, e.g. "[Whisper] Bob: hi" for "msg Alice hi", counts as their chat, as for onPlayerChat. So does one holding their name and, anywhere, what follows the first argument when that is two or more words and 8+ characters, e.g. "hi there - Bob".
+	 * While it handles a command holding a link, messages it sends other players are withheld (a broadcast reaches only the sender), and the sender is told not to post links.
 	 * @param playerId - The id of the player that sent the command
 	 * @param command - The command that the player sent
 	 */
@@ -339,7 +357,7 @@ declare global {
 	 * prefixContent and chatContent to modify the prefix and the chat.
 	 * CustomTextStyling[] prefixContent is expected, e.g. [["prefix"]] or [[{ str: "prefix" }]]. A colour goes inside style: [[{ str: "[Red]", style: { color: "red" } }]]; any other key makes the whole return value invalid, and the message goes to everyone.
 	 * World code is not permitted to specify chatContent, it will be ignored.
-	 * A message world code sends while handling the chat that shows the player's name and their message, e.g. "Bob: hi" or "hi there - Bob", counts as their chat: players who ignore them don't get it, and others can report it. Text of two or more words and 8+ characters can sit anywhere in it; shorter text must end it, straight after the name.
+	 * A message world code sends while handling the chat that shows the player's name and their message, e.g. "Bob: hi" or "hi there - Bob", counts as their chat: players who ignore them don't get it, and others can report it as their chat or as the game's message. Text of two or more words and 8+ characters can sit anywhere in it; shorter text must end it, straight after the name.
 	 * @param playerId - The id of the player that sent the message
 	 * @param chatMessage - The message that the player sent
 	 * @param channelName - The name of the channel that the message was sent in
@@ -372,6 +390,9 @@ declare global {
 	 * Called when a player drops an item
 	 * Return "preventDrop" to prevent the player from dropping the item at all.
 	 * Return "allowButNoDroppedItemCreated" to allow discarding items without dropping them.
+	 * If api.setItemSlot, here or in onItemDropCreated for this drop, leaves the dropping player's slot at fromIdx holding something other than it held when the drop began, the slot stays as you set it and the dropped item is not removed from it.
+	 * If that slot ends up holding what it held when the drop began, or you only set another slot or another player's slot, the dropped item is still removed from it.
+	 * With "allowButNoDroppedItemCreated", any api.setItemSlot on that slot leaves it as you set it.
 	 */
 	var onPlayerDropItem: (playerId: PlayerId, x: number, y: number, z: number, itemName: ItemName, itemAmount: number, fromIdx: number) => void | "preventDrop" | "allowButNoDroppedItemCreated"
 
@@ -498,6 +519,9 @@ declare global {
 	 * Some actions can be prevented by returning "preventAction",
 	 * but this may not work as well for certain actions which the game client predicts to succeed -
 	 * test it to see if it works for your use case, feel free to report any broken ones.
+	 * Crafting stations (Workbench, Furnace, Artisan Bench, Potion Table, Salvaging Table, Enchanting Tables) and the Iron Chest's
+	 * passkey screen open on the player's device straight away, so preventing one closes it again a moment later.
+	 * To stop players sleeping in beds, return "preventAction" when \`block\` is a bed; that also stops them setting their respawn point with it.
 	 */
 	var onPlayerAttemptAltAction: (playerId: PlayerId, x: number, y: number, z: number, block: BlockName, targetEId: EntityId | null) => void | "preventAction"
 
@@ -761,12 +785,18 @@ declare global {
 	var onPlayerPotionEffect: (initiatorId: string, targetId: string, effectName: "Damage" | "Speed" | "Damage Reduction" | "Invisible" | "Jump Boost" | "Knockback" | "Poisoned" | "Slowness" | "Weakness" | "Cleansed" | "Instant Damage" | "Health Regen" | "Healing Pulse" | "Instant Health" | "Haste" | "Shield" | "Double Jump" | "Heat Resistance" | "Thief" | "X-Ray Vision" | "Mining Yield" | "Brain Rot" | "Aura" | "Wall Climbing" | "Air Walk" | "Pickpocketer" | "Lifesteal" | "Bounciness" | "Blindness" | "Poopy" | "Glowing" | "Night Vision") => void | "preventEffect"
 
 	/**
-	 * Called when a player is damaging a mesh entity
+	 * Called before a player takes knockback from a lifeform's hit (withItem: the held item or throwable) or from an Arrow of Knockback's effect
+	 * @returns A multiplier for that knockback; anything but a finite number of 0 or more leaves it unchanged
+	 */
+	var onPlayerReceivingKnockback: (attackingId: string, knockedPlayer: string, withItem: string) => number | void
+
+	/**
+	 * Called when a player is damaging a mesh entity. A melee hit only counts on one the player's canAttack setting allows
 	 */
 	var onPlayerDamagingMeshEntity: (playerId: PlayerId, damagedId: EntityId, damageDealt: number, withItem: string) => void
 
 	/**
-	 * Called when a player breaks a mesh entity
+	 * Called when a player breaks a mesh entity, only one the player's canAttack setting allows
 	 * @param playerId - The id of the player breaking the mesh entity
 	 * @param entityId - The id of the mesh entity being broken
 	 */
@@ -922,42 +952,93 @@ declare global {
 	var onUiRequestResponded: (playerId: PlayerId, id: UiRequestId, response: boolean) => void
 
 	/**
-	 * Called when a player successfully buys a SuperGems product via `api.promptProductPurchase`.
+	 * Called when a player has paid for one of your game's products through \`api.promptProductPurchase\`, while they are still in your game: give them what they bought here. Called once per purchase; \`onPurchasePromptClosed\` follows.
 	 *
-	 * @param playerId - The id of the player who purchased the product.
-	 * @param productId - The World Code ID of the purchased product.
-	 * @param promptId - The prompt ID returned by `api.promptProductPurchase`.
-	 * @param isTest - True when performed as a free test purchase in the source world.
+	 * @param playerId - The player who bought it
+	 * @param productId - The product's ID for World Code
+	 * @param promptId - The id \`api.promptProductPurchase\` returned
+	 * @param isTest - A test purchase, in the world you export your game from: nothing was charged
 	 */
 	var onPlayerProductPurchased: (playerId: PlayerId, productId: string, promptId: string, isTest: boolean) => void
 
 	/**
-	 * Called when a player joins after one or more SuperGems product purchases were refunded.
-	 * `productIds` contains one entry per refunded purchase.
+	 * Called when a player joins your game after some of their purchases of your products were refunded: take back what they bought here. When a store refunds or charges back money paid for SuperGems, Bloxd takes those SuperGems back. If the player has too few left, purchases they made with SuperGems, in your game or others, are refunded to cover them. You aren't paid for a refunded purchase. It's called only while you're in monetisation (joined from Studio's Monetise tab): refunds wait until then.
 	 *
-	 * @param playerId - The id of the player who joined.
-	 * @param productIds - Product IDs to revoke (one entry per refunded purchase).
+	 * Players can buy a product more than once, so \`productIds\` has one entry per refunded purchase: a product bought twice and refunded twice is in it twice. It is called shortly after \`onPlayerJoin\` and the player's \`onPlayerMembershipChanged\` calls; other callbacks for the player, a purchase's included, may run first.
+	 *
+	 * Each refund is normally passed once, after this returns without throwing or running out of time. If it throws, runs out of time or isn't defined, or that join's \`onPlayerJoin\` threw or ran out of time, the same refunds come again at the player's next join, or when your code restarts while they're in your game. A refund made while the player is in your game comes at their next join. Rarely, such as when a server restarts just then, the same refund comes twice. Test purchases and memberships are never refunded here.
+	 *
+	 * \`\`\`js
+	 * onPlayerJoinProductRefund = (playerId, productIds) => {
+	 *   for (const productId of productIds) {
+	 *     if (productId === "diamonds_10") {
+	 *       // They may have used some already: take back what is left, up to 10
+	 *       const held = api.getInventoryItemAmount(playerId, "Diamond")
+	 *       api.removeItemName(playerId, "Diamond", Math.min(held, 10))
+	 *     }
+	 *   }
+	 * }
+	 * \`\`\`
+	 *
+	 * @param playerId - The player whose purchases were refunded
+	 * @param productIds - The product's ID for World Code, once for each refunded purchase, oldest refund first
 	 */
 	var onPlayerJoinProductRefund: (playerId: PlayerId, productIds: string[]) => void
 
 	/**
-	 * Called when a player becomes or stops being a member of one of your MemberCores memberships.
+	 * Called when a player becomes or stops being a member of one of your game's memberships. Give members their perks here. It is called only while the player is in your game, at these times:
+	 * - after \`onPlayerJoin\`, once for each membership they have, and again for each when your code restarts.
+	 * - when they join one through \`api.promptMembershipPurchase\`, before \`onPurchasePromptClosed\`. A join can still go through when the prompt ended "failed". If they left the game before it went through, it comes when they next join.
+	 * - with \`isActive\` false when one ends while they are here, usually within seconds.
 	 *
-	 * @param playerId - The id of the player whose membership status changed.
-	 * @param membershipId - The World Code ID of the membership.
-	 * @param isActive - True if active, false if expired/inactive.
-	 * @param isTest - True when triggered via a free test membership.
+	 * A membership ends when:
+	 * - the player ends it in My MemberCores, which they can do once its 7-day lock is over.
+	 * - their MemberCore plan ends. This can be an hour or more after their paid time is up.
+	 * - their plan moves to a smaller one that doesn't cover it.
+	 * - their plan is refunded.
+	 *
+	 * A membership doesn't end when you stop selling it, Bloxd takes it off sale, you unpublish your game or you can't sell. Members keep it. In the first three cases, or if Bloxd takes away your right to sell, they can end it straight away, before its 7-day lock is over.
+	 *
+	 * A test membership, joined in the world you export your game from, ends the second time its player leaves, so you can check its perks come back when they rejoin. It also ends if they don't rejoin within a day.
+	 *
+	 * This isn't called when a player leaves, even for a test membership. It isn't called either when a membership ends while they are away, or if its end call is missed: it just isn't announced at their next join. So never save who is a member: give perks only from this callback or \`api.getPlayerMemberships\`.
+	 *
+	 * \`\`\`js
+	 * onPlayerMembershipChanged = (playerId, membershipId, isActive, isTest) => {
+	 *   if (membershipId !== "vip") {
+	 *     return
+	 *   }
+	 *   // For this visit only: never save who is a member
+	 *   api.setClientOption(playerId, "speedMultiplier", isActive ? 1.5 : 1)
+	 *   if (!isActive) {
+	 *     api.sendMessage(playerId, "Your VIP membership has ended.")
+	 *   }
+	 * }
+	 * \`\`\`
+	 *
+	 * @param playerId - The player
+	 * @param membershipId - The membership's ID for World Code
+	 * @param isActive - Whether they are a member now
+	 * @param isTest - A test membership, joined in the world you export your game from: it uses no MemberCores and ends the second time its player leaves
 	 */
 	var onPlayerMembershipChanged: (playerId: PlayerId, membershipId: string, isActive: boolean, isTest: boolean) => void
 
 	/**
-	 * Called once for every purchase prompt when it closes/finishes.
+	 * Called once for every purchase prompt when it ends, after \`onPlayerProductPurchased\` or \`onPlayerMembershipChanged\` for a purchase, and after \`onPlayerLeave\` for a prompt still open when its player leaves. Not called for prompts open when the game resets.
 	 *
-	 * @param playerId - The id of the player associated with the prompt.
-	 * @param promptId - The prompt ID returned by `api.promptProductPurchase` or `api.promptMembershipPurchase`.
-	 * @param outcome - How the prompt ended (e.g. "purchased", "cancelled", "failed", "left").
+	 * \`\`\`js
+	 * onPurchasePromptClosed = (playerId, promptId, outcome) => {
+	 *   if (outcome === "purchased") {
+	 *     api.playSound(playerId, "levelup", 0.6, 1)
+	 *   }
+	 * }
+	 * \`\`\`
+	 *
+	 * @param playerId - The player who was prompted
+	 * @param promptId - The id the prompt method returned
+	 * @param outcome - "purchased"; "declined" (closed it); "failed" (not charged, or refunded; a membership may still join); "unavailable" (not charged, or refunded: it went off sale or changed price, they're a member already, they were prompted too often, or your code stopped defining onPlayerProductPurchased before the purchase completed, or onPlayerMembershipChanged before they pressed Join); "left" (left the game first)
 	 */
-	var onPurchasePromptClosed: (playerId: PlayerId, promptId: string, outcome: PurchasePromptOutcome) => void
+	var onPurchasePromptClosed: (playerId: PlayerId, promptId: string, outcome: CreatorPurchasePromptOutcome) => void
 
 	/**
 	 * Called every so often.

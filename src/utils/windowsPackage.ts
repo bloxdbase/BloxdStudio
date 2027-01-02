@@ -1,23 +1,19 @@
 import JSZip from 'jszip';
+import { buildWindowsExe, sanitizeWindowsAppUrl, withDesktopRoute } from './executableGenerators.ts';
+
+export { sanitizeWindowsAppUrl };
 
 export interface WindowsBundleOptions {
   appUrl: string;
   iconPngBuffer?: Buffer | null;
 }
 
-const SAFE_URL_REGEX = /^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/[a-zA-Z0-9._~:/?#[\]@!$&'()*+,;=-]*)?$/;
-
-export function sanitizeWindowsAppUrl(rawUrl?: string | null): string {
-  const candidate = String(rawUrl || '').trim();
-  if (candidate && !/["'`\r\n\\<>\s]/.test(candidate) && SAFE_URL_REGEX.test(candidate)) {
-    return candidate.replace(/\/+$/, '');
-  }
-  return 'http://localhost:3000';
-}
-
 export async function buildWindowsBundleZip(options: WindowsBundleOptions): Promise<Buffer> {
-  const safeUrl = sanitizeWindowsAppUrl(options.appUrl);
+  const baseSafeUrl = sanitizeWindowsAppUrl(options.appUrl);
+  const safeUrl = `${baseSafeUrl}${baseSafeUrl.includes('?') ? '&' : '?'}desktop=1`;
+  const converterUrl = withDesktopRoute(options.appUrl, '/robloxtobloxd');
   const zip = new JSZip();
+  const exeBuffer = await buildWindowsExe(options);
 
   const installBat = `@echo off
 setlocal
@@ -36,19 +32,31 @@ if errorlevel 1 (
 `;
 
   const launchBat = `@echo off
-setlocal
+setlocal EnableDelayedExpansion
 set "APP_URL=${safeUrl}"
+set "CONVERTER_URL=${converterUrl}"
 set "DATA_DIR=%LOCALAPPDATA%\\BloxdStudio\\Profile"
 if exist "%LOCALAPPDATA%\\BloxdStudio\\app-url.txt" (
   set /p APP_URL=<"%LOCALAPPDATA%\\BloxdStudio\\app-url.txt"
 )
 
+if /i "%~1"=="--robloxtobloxd" set "APP_URL=%CONVERTER_URL%"
+if /i "%~1"=="/robloxtobloxd" set "APP_URL=%CONVERTER_URL%"
+if /i "%~1"=="--converter" set "APP_URL=%CONVERTER_URL%"
+if /i "%~x1"==".rbxlx" set "APP_URL=%CONVERTER_URL%"
+if /i "%~x1"==".rbxmx" set "APP_URL=%CONVERTER_URL%"
+if /i "%~x1"==".rblx" set "APP_URL=%CONVERTER_URL%"
+if /i "%~x1"==".rbxl" set "APP_URL=%CONVERTER_URL%"
+if /i "%~x1"==".rbxm" set "APP_URL=%CONVERTER_URL%"
+if /i "%~x1"==".lua" set "APP_URL=%CONVERTER_URL%"
+if /i "%~x1"==".luau" set "APP_URL=%CONVERTER_URL%"
+
 set "EDGE_EXE=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"
-if not exist "%EDGE_EXE%" set "EDGE_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"
+if not exist "!EDGE_EXE!" set "EDGE_EXE=%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"
 
 set "CHROME_EXE=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"
-if not exist "%CHROME_EXE%" set "CHROME_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"
-if not exist "%CHROME_EXE%" set "CHROME_EXE=%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe"
+if not exist "!CHROME_EXE!" set "CHROME_EXE=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"
+if not exist "!CHROME_EXE!" set "CHROME_EXE=%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe"
 
 if exist "%EDGE_EXE%" (
   start "" "%EDGE_EXE%" --app="%APP_URL%" --user-data-dir="%DATA_DIR%" --class="BloxdStudio"
@@ -62,6 +70,11 @@ if exist "%CHROME_EXE%" (
 
 start "" "%APP_URL%"
 exit /b 0
+`;
+
+  const converterBat = `@echo off
+setlocal
+call "%~dp0Launch Bloxd Studio.bat" --robloxtobloxd
 `;
 
   const uninstallBat = `@echo off
@@ -168,12 +181,26 @@ Write-Host "Launching Bloxd Studio..."
 Start-Process "wscript.exe" -ArgumentList """$LaunchVbs"""
 `;
 
-  const electronMain = `const { app, BrowserWindow, shell } = require('electron');
+  const electronMain = `const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('path');
 
 const APP_URL = process.env.BLOXD_STUDIO_URL || '${safeUrl}';
+const CONVERTER_URL = '${converterUrl}';
+
+function hasConverterArg(argv) {
+  return argv.some((arg) => {
+    const lower = String(arg || '').toLowerCase();
+    return (
+      lower === '--robloxtobloxd' ||
+      lower === '--roblox-to-bloxd' ||
+      lower === '--converter' ||
+      /\\.(rbxlx|rbxmx|rblx|rbxl|rbxm|lua|luau)$/.test(lower)
+    );
+  });
+}
 
 function createWindow() {
+  const startUrl = hasConverterArg(process.argv) ? CONVERTER_URL : APP_URL;
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -189,7 +216,33 @@ function createWindow() {
     },
   });
 
-  win.loadURL(APP_URL);
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Tools',
+      submenu: [
+        { label: 'Bloxd Studio Editor', accelerator: 'CmdOrCtrl+Shift+S', click: () => win.loadURL(APP_URL) },
+        { label: 'Roblox to Bloxd Converter', accelerator: 'CmdOrCtrl+Shift+R', click: () => win.loadURL(CONVERTER_URL) },
+      ],
+    },
+  ]);
+  Menu.setApplicationMenu(menu);
+
+  win.webContents.setUserAgent(
+    \`\${win.webContents.getUserAgent()} BloxdStudio-Desktop/1.0.0\`
+  );
+  win.webContents.on('will-navigate', (event, url) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.pathname.startsWith('/download')) {
+        event.preventDefault();
+        win.loadURL(APP_URL);
+      }
+    } catch {
+      // Ignore URL parse error
+    }
+  });
+
+  win.loadURL(startUrl);
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
@@ -274,21 +327,29 @@ OPTION 1 - Instant Windows Desktop App (Recommended, Zero Dependencies)
      with the official Bloxd Studio icon.
    - Launches Bloxd Studio in its own dedicated Windows desktop window.
 3. Or double-click "Launch Bloxd Studio.bat" at any time to open directly.
+4. To convert Roblox games (.rbxlx/.rbxmx) & Luau scripts to .bloxdschem, .js, .bx,
+   and texture packs (.png/.glb + CSS), run "Roblox to Bloxd Converter.bat"
+   or pass --robloxtobloxd to Bloxd-Studio-1.0.0-Setup.exe.
 
 To uninstall shortcuts later, run "Uninstall Bloxd Studio (Windows).bat".
 
-OPTION 2 - Build Standalone NSIS / Portable .EXE (Electron)
------------------------------------------------------------
-If you have Node.js installed and want a standalone .exe installer:
+OPTION 2 - Real Standalone NSIS / Portable .EXE (Electron + server.ts)
+----------------------------------------------------------------------
+On GitHub, every push to main runs "Build Desktop Installers (.exe, .dmg & .deb)"
+under the Actions tab and outputs:
+  - Bloxd Studio-1.0.0-win-x64.exe (NSIS Installer)
+  - Portable Windows .exe (with server.ts bundled inside)
+
+Or build locally with Node.js:
 1. Open the "electron" folder.
 2. Double-click "Build-Windows-EXE.bat".
-3. Your "Bloxd Studio Setup 1.0.0.exe" will appear inside electron\\dist\\.
-
-NOTE: macOS and Linux desktop downloads will follow after Windows!
+3. Your .exe installer will appear inside electron\\dist\\.
 `;
 
+  zip.file('Bloxd-Studio-1.0.0-Setup.exe', exeBuffer);
   zip.file('Install Bloxd Studio (Windows).bat', installBat.replace(/\n/g, '\r\n'));
   zip.file('Launch Bloxd Studio.bat', launchBat.replace(/\n/g, '\r\n'));
+  zip.file('Roblox to Bloxd Converter.bat', converterBat.replace(/\n/g, '\r\n'));
   zip.file('Uninstall Bloxd Studio (Windows).bat', uninstallBat.replace(/\n/g, '\r\n'));
   zip.file('scripts/Install-BloxdStudio.ps1', installPs1.replace(/\n/g, '\r\n'));
   zip.file('electron/main.cjs', electronMain);
@@ -297,6 +358,7 @@ NOTE: macOS and Linux desktop downloads will follow after Windows!
   zip.file('README-WINDOWS.txt', readmeTxt.replace(/\n/g, '\r\n'));
 
   if (options.iconPngBuffer && options.iconPngBuffer.length > 0) {
+    zip.file('bloxd_studio_logo.png', options.iconPngBuffer);
     zip.file('assets/bloxd_studio_logo.png', options.iconPngBuffer);
     zip.file('electron/bloxd_studio_logo.png', options.iconPngBuffer);
   }

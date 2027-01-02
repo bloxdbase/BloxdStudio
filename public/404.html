@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>404 — Returning to Bloxd Studio</title>
+    <link rel="icon" type="image/png" href="./assets/aistudio/bloxd_studio_logo_9c6320de.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100svh;
+        background: #121214;
+        color: #e2e8f0;
+        font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-image:
+          linear-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+        background-size: 36px 36px;
+        animation: gridDrift 22s linear infinite;
+      }
+
+      @keyframes gridDrift {
+        from {
+          background-position: 0 0, 0 0;
+        }
+        to {
+          background-position: 36px 36px, 36px 36px;
+        }
+      }
+
+      @keyframes floatLogo {
+        0%, 100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-6px);
+        }
+      }
+
+      .card {
+        width: 100%;
+        max-width: 460px;
+        background: rgba(24, 24, 27, 0.94);
+        backdrop-filter: blur(8px);
+        border: 1px solid #27272a;
+        border-radius: 16px;
+        padding: 36px 28px 28px;
+        text-align: center;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+        overflow: hidden;
+        position: relative;
+      }
+
+      .progress-track {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: #27272a;
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #0284c7, #38bdf8);
+        transform-origin: left center;
+        transition: transform 1s linear;
+      }
+
+      .logo {
+        width: 54px;
+        height: 54px;
+        object-fit: contain;
+        margin: 0 auto 14px;
+        display: block;
+        animation: floatLogo 3.6s ease-in-out infinite;
+      }
+
+      .code {
+        display: inline-block;
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 12px;
+        font-weight: 600;
+        color: #38bdf8;
+        background: rgba(2, 132, 199, 0.14);
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        border-radius: 6px;
+        padding: 4px 10px;
+        margin-bottom: 12px;
+        letter-spacing: 0.06em;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+        font-weight: 800;
+        color: #ffffff;
+        letter-spacing: -0.02em;
+      }
+
+      p {
+        margin: 0 0 18px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #a1a1aa;
+      }
+
+      .redirect-note {
+        font-size: 12px;
+        color: #d4d4d8;
+        margin-bottom: 20px;
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+      }
+
+      .actions {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 18px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        font-family: inherit;
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+      }
+
+      .btn-primary {
+        background: #0284c7;
+        color: #ffffff;
+        border: 1px solid #38bdf8;
+      }
+
+      .btn-primary:hover {
+        background: #0369a1;
+      }
+
+      .btn-secondary {
+        background: #202024;
+        color: #e4e4e7;
+        border: 1px solid #3f3f46;
+      }
+
+      .btn-secondary:hover {
+        background: #27272a;
+        color: #ffffff;
+      }
+
+      .path-hint {
+        margin-top: 20px;
+        padding-top: 14px;
+        border-top: 1px solid #27272a;
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 11px;
+        color: #71717a;
+        word-break: break-all;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        body,
+        .logo {
+          animation: none;
+        }
+        .progress-fill {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+      <img
+        src="./assets/aistudio/bloxd_studio_logo_9c6320de.png"
+        alt="Bloxd Studio"
+        class="logo"
+        onerror="this.style.display='none'"
+      />
+      <div class="code">ERROR 404</div>
+      <h1>Block Not Found</h1>
+      <p>
+        This page doesn&apos;t exist — taking you smoothly back to Bloxd Studio.
+      </p>
+      <div class="redirect-note" id="redirect-note">Redirecting in 5s...</div>
+      <div class="actions">
+        <a href="./" id="home-link" class="btn btn-primary">Go to Bloxd Studio</a>
+        <button type="button" id="toggle-redirect" class="btn btn-secondary">Stay here</button>
+      </div>
+      <div class="path-hint" id="missing-path"></div>
+    </main>
+    <script>
+      (function () {
+        var pathEl = document.getElementById('missing-path');
+        var noteEl = document.getElementById('redirect-note');
+        var fillEl = document.getElementById('progress-fill');
+        var toggleBtn = document.getElementById('toggle-redirect');
+        var homeLink = document.getElementById('home-link');
+
+        var pathname = (window.location && window.location.pathname) || '/';
+        if (pathEl) {
+          pathEl.textContent = 'Requested path: ' + pathname;
+        }
+
+        // Resolve app root safely for both root domains and GitHub Pages subpaths
+        var target = './';
+        if (window.location.hostname.endsWith('.github.io')) {
+          var parts = pathname.split('/').filter(Boolean);
+          target = parts.length > 0 ? '/' + parts[0] + '/' : '/';
+        } else {
+          target = '/';
+        }
+        if (homeLink) homeLink.setAttribute('href', target);
+
+        var totalSeconds = 5;
+        var remaining = totalSeconds;
+        var paused = false;
+        var timerId = null;
+
+        function updateUi() {
+          if (noteEl) {
+            noteEl.textContent = paused
+              ? 'Auto-redirect paused'
+              : 'Redirecting in ' + remaining + 's...';
+          }
+          if (fillEl) {
+            fillEl.style.transform = 'scaleX(' + (remaining / totalSeconds) + ')';
+          }
+          if (toggleBtn) {
+            toggleBtn.textContent = paused ? 'Resume redirect' : 'Stay here';
+          }
+        }
+
+        function tick() {
+          if (paused) return;
+          remaining -= 1;
+          updateUi();
+          if (remaining <= 0) {
+            window.clearInterval(timerId);
+            window.location.replace(target);
+          }
+        }
+
+        if (toggleBtn) {
+          toggleBtn.addEventListener('click', function () {
+            paused = !paused;
+            updateUi();
+          });
+        }
+
+        updateUi();
+        timerId = window.setInterval(tick, 1000);
+      })();
+    </script>
+  </body>
+</html>

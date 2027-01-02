@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { sanitizeWindowsAppUrl } from './windowsPackage.ts';
+import { buildMacOsDmg, sanitizeWindowsAppUrl, withDesktopRoute } from './executableGenerators.ts';
 
 export interface MacOsBundleOptions {
   appUrl: string;
@@ -7,20 +7,34 @@ export interface MacOsBundleOptions {
 }
 
 export async function buildMacOsBundleZip(options: MacOsBundleOptions): Promise<Buffer> {
-  const safeUrl = sanitizeWindowsAppUrl(options.appUrl);
+  const baseSafeUrl = sanitizeWindowsAppUrl(options.appUrl);
+  const safeUrl = `${baseSafeUrl}${baseSafeUrl.includes('?') ? '&' : '?'}desktop=1`;
+  const converterUrl = withDesktopRoute(options.appUrl, '/robloxtobloxd');
   const zip = new JSZip();
+  const dmgBuffer = await buildMacOsDmg(options);
 
   const launchCommand = `#!/bin/bash
 set -e
 DATA_DIR="$HOME/Library/Application Support/BloxdStudio"
 PROFILE_DIR="$DATA_DIR/Profile"
 APP_URL="${safeUrl}"
+CONVERTER_URL="${converterUrl}"
 if [ -f "$DATA_DIR/app-url.txt" ]; then
   SAVED_URL="$(cat "$DATA_DIR/app-url.txt" | tr -d '\\r\\n')"
   if [ -n "$SAVED_URL" ]; then
     APP_URL="$SAVED_URL"
   fi
 fi
+
+case "\${1:-}" in
+  --robloxtobloxd|--roblox-to-bloxd|--converter)
+    APP_URL="$CONVERTER_URL"
+    shift
+    ;;
+  *.rbxlx|*.rbxmx|*.rblx|*.rbxl|*.rbxm|*.lua|*.luau)
+    APP_URL="$CONVERTER_URL"
+    ;;
+esac
 
 mkdir -p "$PROFILE_DIR"
 
@@ -50,6 +64,12 @@ if [ -x "$ARC_BIN" ]; then
 fi
 
 open "$APP_URL"
+`;
+
+  const converterCommand = `#!/bin/bash
+set -e
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$SCRIPT_DIR/Launch Bloxd Studio.command" --robloxtobloxd "$@"
 `;
 
   const installCommand = `#!/bin/bash
@@ -139,12 +159,26 @@ rm -rf "/Applications/Bloxd Studio.app" "$HOME/Applications/Bloxd Studio.app" "$
 echo "Bloxd Studio has been removed from this Mac."
 `;
 
-  const electronMain = `const { app, BrowserWindow, shell } = require('electron');
+  const electronMain = `const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('path');
 
 const APP_URL = process.env.BLOXD_STUDIO_URL || '${safeUrl}';
+const CONVERTER_URL = '${converterUrl}';
+
+function hasConverterArg(argv) {
+  return argv.some((arg) => {
+    const lower = String(arg || '').toLowerCase();
+    return (
+      lower === '--robloxtobloxd' ||
+      lower === '--roblox-to-bloxd' ||
+      lower === '--converter' ||
+      /\\.(rbxlx|rbxmx|rblx|rbxl|rbxm|lua|luau)$/.test(lower)
+    );
+  });
+}
 
 function createWindow() {
+  const startUrl = hasConverterArg(process.argv) ? CONVERTER_URL : APP_URL;
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -159,7 +193,34 @@ function createWindow() {
     },
   });
 
-  win.loadURL(APP_URL);
+  const menu = Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    {
+      label: 'Tools',
+      submenu: [
+        { label: 'Bloxd Studio Editor', accelerator: 'CmdOrCtrl+Shift+S', click: () => win.loadURL(APP_URL) },
+        { label: 'Roblox to Bloxd Converter', accelerator: 'CmdOrCtrl+Shift+R', click: () => win.loadURL(CONVERTER_URL) },
+      ],
+    },
+  ]);
+  Menu.setApplicationMenu(menu);
+
+  win.webContents.setUserAgent(
+    \`\${win.webContents.getUserAgent()} BloxdStudio-Desktop/1.0.0\`
+  );
+  win.webContents.on('will-navigate', (event, url) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.pathname.startsWith('/download')) {
+        event.preventDefault();
+        win.loadURL(APP_URL);
+      }
+    } catch {
+      // Ignore URL parse error
+    }
+  });
+
+  win.loadURL(startUrl);
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
@@ -236,21 +297,30 @@ OPTION 1 - Instant macOS .app Installer (Recommended, Zero Dependencies)
    - Creates "/Applications/Bloxd Studio.app" with the official Bloxd Studio icon.
    - Opens Bloxd Studio in its own dedicated macOS desktop window.
 3. Or run "Launch Bloxd Studio.command" at any time.
+4. To convert Roblox games (.rbxlx/.rbxmx) & Luau scripts to .bloxdschem, .js, .bx,
+   and texture packs (.png/.glb + CSS), run "Roblox to Bloxd Converter.command"
+   or pass --robloxtobloxd to Bloxd-Studio-1.0.0.dmg.
 
 To uninstall later, run "Uninstall Bloxd Studio (macOS).command".
 
-OPTION 2 - Build Standalone .DMG & .APP (Electron)
---------------------------------------------------
-If you have Node.js installed and want a redistributable .dmg:
+OPTION 2 - Real Standalone .DMG & .APP (Electron + server.ts)
+-------------------------------------------------------------
+On GitHub, every push to main runs "Build Desktop Installers (.exe, .dmg & .deb)"
+under the Actions tab and outputs:
+  - Bloxd Studio-1.0.0-mac-arm64.dmg (Apple Silicon)
+  - Bloxd Studio-1.0.0-mac-x64.dmg (Intel)
+  Both bundle server.ts locally so all API routes work offline/locally.
+
+Or build locally with Node.js:
 1. Open the "electron" folder.
 2. Run "Build-macOS-DMG.command".
 3. Your .dmg and .app appear inside electron/dist/.
-
-NOTE: Linux desktop downloads will follow next!
 `;
 
+  zip.file('Bloxd-Studio-1.0.0.dmg', dmgBuffer, { unixPermissions: '755' });
   zip.file('Install Bloxd Studio (macOS).command', installCommand, { unixPermissions: '755' });
   zip.file('Launch Bloxd Studio.command', launchCommand, { unixPermissions: '755' });
+  zip.file('Roblox to Bloxd Converter.command', converterCommand, { unixPermissions: '755' });
   zip.file('Uninstall Bloxd Studio (macOS).command', uninstallCommand, { unixPermissions: '755' });
   zip.file('electron/main.cjs', electronMain);
   zip.file('electron/package.json', electronPkg);
@@ -258,6 +328,7 @@ NOTE: Linux desktop downloads will follow next!
   zip.file('README-MACOS.txt', readmeTxt);
 
   if (options.iconPngBuffer && options.iconPngBuffer.length > 0) {
+    zip.file('bloxd_studio_logo.png', options.iconPngBuffer);
     zip.file('assets/bloxd_studio_logo.png', options.iconPngBuffer);
     zip.file('electron/bloxd_studio_logo.png', options.iconPngBuffer);
   }

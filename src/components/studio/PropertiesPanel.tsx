@@ -131,8 +131,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             )}
 
             {matchesFilter('Parent') && (
-              <div className="grid grid-cols-2 border-b border-[#f1f5f9] px-2.5 py-1 items-center">
-                <span className="text-[#4b5563]">Parent</span>
+              <div className="grid grid-cols-2 border-b border-[#27272a] px-2.5 py-1 items-center">
+                <span className="text-zinc-400">Parent</span>
                 <select
                   value={activeScript.folderId || ''}
                   onChange={(e) => {
@@ -144,6 +144,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       onUpdateScript({
                         ...activeScript,
                         folderId: nextFolderId,
+                        parentScriptId: null,
                         shopItem: params,
                         code: buildShopItemCode(catKey, params),
                       });
@@ -154,7 +155,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       });
                     }
                   }}
-                  className="bg-[#f8fafc] border border-[#cbd5e1] rounded px-1 py-0.5 text-[11px] text-[#111827] outline-none focus:border-[#0078d4] w-full"
+                  className="bg-[#18181b] border border-[#3f3f46] rounded px-1 py-0.5 text-[11px] text-white outline-none focus:border-[#0284c7] w-full"
                 >
                   <option value="">Workspace</option>
                   {folders.map((f) => (

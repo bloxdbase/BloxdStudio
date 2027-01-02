@@ -1,11 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Editor, { OnMount } from '@monaco-editor/react';
 import type * as monaco from 'monaco-editor';
+import { Globe, Lock, Plus } from 'lucide-react';
 import { StudioScript } from '../../types/bloxd';
 import {
+  BLOXD_GLOBAL_QUICK_INSERTS,
+  BLOXD_NODE_MODULE_PRESETS,
+  BloxdNodeModuleFilePath,
   ensureMonacoConfigured,
-  loadBloxdNodeModuleTypes,
   getBloxdTypesStatus,
+  loadBloxdNodeModuleTypes,
+  syncWorkspaceScriptsToMonaco,
 } from '../../utils/monacoSetup';
 
 export interface ScriptEditorController {
@@ -18,12 +23,20 @@ export interface ScriptEditorController {
 
 interface ScriptEditorPaneProps {
   script: StudioScript;
+  scripts?: StudioScript[];
+  readOnly?: boolean;
+  readOnlyPath?: string;
+  onOpenNodeModule?: (relPath: BloxdNodeModuleFilePath) => void;
   onChangeCode: (scriptId: string, newCode: string) => void;
   controllerRef?: React.MutableRefObject<ScriptEditorController | null>;
 }
 
 export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
   script,
+  scripts = [],
+  readOnly = false,
+  readOnlyPath,
+  onOpenNodeModule,
   onChangeCode,
   controllerRef,
 }) => {
@@ -33,6 +46,7 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
   const [cursorCol, setCursorCol] = useState(1);
   const [lineCount, setLineCount] = useState(() => script.code.split('\n').length);
   const [typesStatus, setTypesStatus] = useState(() => getBloxdTypesStatus());
+  const [typesReady, setTypesReady] = useState(() => getBloxdTypesStatus().loadedCount > 0);
 
   activeScriptIdRef.current = script.id;
 
@@ -45,12 +59,19 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
           loadedCount: count,
           totalCount: getBloxdTypesStatus().totalCount,
         });
+        setTypesReady(true);
       }
     });
     return () => {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (typesReady && scripts.length > 0) {
+      syncWorkspaceScriptsToMonaco(scripts, readOnly ? null : script.id);
+    }
+  }, [typesReady, scripts, script.id, readOnly]);
 
   useEffect(() => {
     setLineCount(script.code.split('\n').length);
@@ -80,18 +101,21 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
         editor.getAction('actions.find')?.run();
       },
       toggleComment: () => {
+        if (readOnly) return;
         const editor = editorRef.current;
         if (!editor) return;
         editor.focus();
-        editor.getAction('editor.action.commentLine')?.run();
+        editor.getAction('editor.action.blockComment')?.run();
       },
       formatCode: () => {
+        if (readOnly) return;
         const editor = editorRef.current;
         if (!editor) return;
         editor.focus();
         editor.getAction('editor.action.formatDocument')?.run();
       },
       insertTemplate: (templateCode: string) => {
+        if (readOnly) return;
         const editor = editorRef.current;
         if (!editor) {
           onChangeCode(activeScriptIdRef.current, templateCode);
@@ -110,6 +134,7 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
         editor.focus();
       },
       insertSnippet: (snippetCode: string) => {
+        if (readOnly) return;
         const editor = editorRef.current;
         if (!editor) {
           onChangeCode(activeScriptIdRef.current, snippetCode);
@@ -146,6 +171,60 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
     applyControllerBindings();
   });
 
+  const handleInsertImportStatement = (importLine: string) => {
+    if (readOnly) return;
+    const editor = editorRef.current;
+    if (!editor) {
+      const current = script.code;
+      if (!current.includes(importLine)) {
+        onChangeCode(script.id, `${importLine}\n${current}`);
+      }
+      return;
+    }
+    const model = editor.getModel();
+    if (!model) return;
+    const currentText = model.getValue();
+    if (currentText.includes(importLine)) {
+      editor.focus();
+      return;
+    }
+
+    let insertLine = 1;
+    const total = model.getLineCount();
+    const firstLine = model.getLineContent(1).trim();
+    if (firstLine.startsWith('/**') || firstLine.startsWith('/*')) {
+      for (let ln = 1; ln <= total; ln++) {
+        if (model.getLineContent(ln).includes('*/')) {
+          insertLine = ln + 1;
+          break;
+        }
+      }
+    }
+    while (insertLine <= total && model.getLineContent(insertLine).trim().startsWith('import ')) {
+      insertLine++;
+    }
+
+    const prefix = insertLine > 1 && model.getLineContent(insertLine - 1).trim() !== '' ? '\n' : '';
+    editor.executeEdits('bloxd-script-import', [
+      {
+        range: {
+          startLineNumber: insertLine,
+          startColumn: 1,
+          endLineNumber: insertLine,
+          endColumn: 1,
+        },
+        text: `${prefix}${importLine}\n`,
+        forceMoveMarkers: true,
+      },
+    ]);
+    editor.setPosition({ lineNumber: insertLine + (prefix ? 1 : 0), column: importLine.length + 1 });
+    editor.focus();
+  };
+
+  const handleInsertGlobalSnippet = (snippetCode: string) => {
+    controllerRef?.current?.insertSnippet(snippetCode);
+  };
+
   const handleEditorMount: OnMount = (editor) => {
     editorRef.current = editor;
     applyControllerBindings();
@@ -170,65 +249,88 @@ export const ScriptEditorPane: React.FC<ScriptEditorPaneProps> = ({
     editor.focus();
   };
 
-  const isTs = script.language === 'typescript';
+  const isJson = readOnlyPath?.toLowerCase().endsWith('.json');
+  const isTs = script.language === 'typescript' || Boolean(readOnlyPath?.toLowerCase().endsWith('.d.ts'));
   const ext = isTs ? 'ts' : 'js';
   const cleanFileName = script.name.replace(/\.(js|ts)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'Script';
-  const virtualPath = `file:///workspace/${cleanFileName}_${script.id}.${ext}`;
+  const hasDuplicateName = scripts.some(
+    (s) =>
+      s.id !== script.id &&
+      (s.name.replace(/\.(js|ts)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'Script') === cleanFileName
+  );
+  const virtualPath = readOnlyPath
+    ? `file:///node_modules/${readOnlyPath}`
+    : hasDuplicateName
+    ? `file:///${cleanFileName}_${script.id}.${ext}`
+    : `file:///${cleanFileName}.${ext}`;
+
+  const monacoLanguage = isJson ? 'json' : isTs ? 'typescript' : 'javascript';
 
   return (
     <div className="flex-1 h-full w-full flex flex-col bg-black text-[#e2e8f0] relative overflow-hidden select-text">
       {/* Monaco VS Code Editor Canvas */}
       <div className="flex-1 min-h-0 w-full relative bg-black">
-        <Editor
-          height="100%"
-          width="100%"
-          path={virtualPath}
-          defaultLanguage={isTs ? 'typescript' : 'javascript'}
-          language={isTs ? 'typescript' : 'javascript'}
-          theme="bloxd-studio-dark"
-          beforeMount={() => ensureMonacoConfigured()}
-          value={script.code}
-          onChange={(value) => {
-            onChangeCode(script.id, value ?? '');
-          }}
-          onMount={handleEditorMount}
-          options={{
-            automaticLayout: true,
-            fontSize: 14,
-            lineHeight: 22,
-            fontFamily:
-              'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-            minimap: { enabled: true },
-            scrollBeyondLastLine: false,
-            tabSize: 2,
-            insertSpaces: true,
-            wordWrap: 'off',
-            smoothScrolling: true,
-            cursorBlinking: 'smooth',
-            formatOnPaste: true,
-            bracketPairColorization: { enabled: true },
-            suggestOnTriggerCharacters: true,
-            quickSuggestions: {
-              other: true,
-              comments: false,
-              strings: true,
-            },
-            parameterHints: { enabled: true },
-            hover: { enabled: 'on' },
-            renderLineHighlight: 'all',
-            fixedOverflowWidgets: true,
-          }}
-        />
+        {!typesReady ? (
+          <div className="h-full w-full flex items-center justify-center bg-black text-xs text-zinc-400 font-mono">
+            Binding @bloxd node_modules typings...
+          </div>
+        ) : (
+          <Editor
+            height="100%"
+            width="100%"
+            path={virtualPath}
+            defaultLanguage={monacoLanguage}
+            language={monacoLanguage}
+            theme="bloxd-studio-dark"
+            beforeMount={() => ensureMonacoConfigured()}
+            value={script.code}
+            onChange={(value) => {
+              if (!readOnly) {
+                onChangeCode(script.id, value ?? '');
+              }
+            }}
+            onMount={handleEditorMount}
+            options={{
+              readOnly,
+              automaticLayout: true,
+              fontSize: 14,
+              lineHeight: 22,
+              fontFamily:
+                'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+              minimap: { enabled: true },
+              scrollBeyondLastLine: false,
+              tabSize: 2,
+              insertSpaces: true,
+              wordWrap: 'off',
+              smoothScrolling: true,
+              cursorBlinking: 'smooth',
+              formatOnPaste: !readOnly,
+              bracketPairColorization: { enabled: true },
+              suggestOnTriggerCharacters: true,
+              quickSuggestions: {
+                other: !readOnly,
+                comments: false,
+                strings: !readOnly,
+              },
+              parameterHints: { enabled: true },
+              hover: { enabled: 'on' },
+              renderLineHighlight: 'all',
+              fixedOverflowWidgets: true,
+            }}
+          />
+        )}
       </div>
 
       {/* Bottom Editor Status Strip */}
       <div className="h-6 px-3 bg-[#09090b] border-t border-[#27272a] flex items-center justify-between text-[10px] text-zinc-400 select-none shrink-0 font-mono">
         <div className="flex items-center gap-3">
-          <span className="text-zinc-300">{isTs ? 'TypeScript' : 'JavaScript'} · Bloxd GameApi Editor</span>
+          <span className="text-zinc-300">
+            {isJson ? 'JSON' : isTs ? 'TypeScript' : 'JavaScript'} · Bloxd GameApi Editor
+          </span>
           <span className="text-[#38bdf8] font-medium">
             {typesStatus.loadedCount > 0
-              ? `@bloxd & @plugins types (${typesStatus.loadedCount}/${typesStatus.totalCount})`
-              : 'Official @bloxd typings active'}
+              ? `@bloxd globals & @plugins active (${typesStatus.loadedCount}/${typesStatus.totalCount})`
+              : 'Loading @bloxd globals & @plugins...'}
           </span>
         </div>
         <span className="text-zinc-400">

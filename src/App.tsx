@@ -17,6 +17,7 @@ import {
   INITIAL_FOLDERS,
   INITIAL_SCRIPTS,
 } from './data/starterScripts';
+import { getTemplateScriptsAndFolders } from './data/templateScripts';
 import { makeCoordKey, parseCoordKey } from './utils/schematicUtils';
 import { parseBxExport } from './utils/bxFormat';
 import {
@@ -28,6 +29,10 @@ import {
 
 import { TopRibbon, RibbonTabType } from './components/studio/TopRibbon';
 import { StudioHomePage } from './components/studio/StudioHomePage';
+import { DownloadPage } from './components/download/DownloadPage';
+import { RobloxToBloxdPage } from './components/roblox/RobloxToBloxdPage';
+import type { RobloxToBloxdResult } from './utils/robloxToBloxd';
+import { isDesktopApp } from './utils/environment';
 import { AccountModal } from './components/studio/AccountModal';
 import { ModelImportModal, ModelPlaceMode } from './components/studio/ModelImportModal';
 import { Viewport3D } from './components/studio/Viewport3D';
@@ -37,6 +42,11 @@ import { PropertiesPanel } from './components/studio/PropertiesPanel';
 import { type ExportModalTab } from './components/studio/ExportModal';
 import { type DesktopPlatformKey } from './components/studio/DesktopDownloadModal';
 import type { ScriptEditorController } from './components/studio/ScriptEditorPane';
+import {
+  BloxdNodeModuleFilePath,
+  getBloxdNodeModuleContent,
+  loadBloxdNodeModuleTypes,
+} from './utils/monacoSetup';
 
 const ScriptEditorPane = lazy(() =>
   import('./components/studio/ScriptEditorPane').then((m) => ({ default: m.ScriptEditorPane }))
@@ -81,12 +91,48 @@ import {
 } from './utils/bloxdAccount';
 import { ScriptChatMessage, runScriptOnPlace1 } from './utils/bloxdScriptRuntime';
 import { AssistantErrorEntry } from './utils/assistantHelpers';
-import { Sparkles, Box, X } from 'lucide-react';
+import { Box, X } from 'lucide-react';
+import bloxdAiLogo from './assets/images/bloxd_ai_logo_1798822175496.jpg';
 
 export default function App() {
   // Bloxd.io Account (verified directly by username lookup — no Google sign-in)
   const [account, setAccount] = useState<BloxdAccount | null>(() => loadStoredBloxdAccount());
   const [isAccountOpen, setIsAccountOpen] = useState(false);
+
+  // Environment detection: the download page is NOT shown inside the native desktop apps
+  const isDesktop = isDesktopApp();
+  const [isDownloadPageOpen, setIsDownloadPageOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (isDesktopApp()) return false;
+    return window.location.pathname.startsWith('/download');
+  });
+  const [isRobloxToBloxdOpen, setIsRobloxToBloxdOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.pathname.toLowerCase().startsWith('/robloxtobloxd');
+  });
+
+  useEffect(() => {
+    if (isDesktop && typeof window !== 'undefined' && window.location.pathname.startsWith('/download')) {
+      window.history.replaceState({}, '', '/');
+    }
+  }, [isDesktop]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const lowerPath = window.location.pathname.toLowerCase();
+      setIsRobloxToBloxdOpen(lowerPath.startsWith('/robloxtobloxd'));
+      if (isDesktopApp()) {
+        setIsDownloadPageOpen(false);
+        if (window.location.pathname.startsWith('/download')) {
+          window.history.replaceState({}, '', '/');
+        }
+      } else {
+        setIsDownloadPageOpen(window.location.pathname.startsWith('/download'));
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Start Page (Roblox Studio-style homepage) & Local Recent Places
   const [showHomePage, setShowHomePage] = useState(true);
@@ -94,8 +140,8 @@ export default function App() {
   const [currentPlaceId, setCurrentPlaceId] = useState<string>(() => `place_${Date.now()}`);
   const [currentTemplateId, setCurrentTemplateId] = useState<string | undefined>(undefined);
   const [recentPlaces, setRecentPlaces] = useState<RecentPlaceSummary[]>(() => loadRecentPlaces());
-  // World State (starts with an empty Place1 world; load prefabs via Toolbox or ask AI with blueprints)
-  const [worldName, setWorldName] = useState('Place1');
+  // World State (starts with an empty Your Bloxd World; load prefabs via Toolbox or ask AI with blueprints)
+  const [worldName, setWorldName] = useState('Your Bloxd World');
   const [voxels, setVoxels] = useState<VoxelMap>(() => new Map());
 
   const [spawnPoint, setSpawnPoint] = useState<VoxelPosition>({ x: 0, y: 1, z: 0 });
@@ -179,10 +225,34 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Active Script object (when a script document tab is open and selected)
+  const NODE_MOD_TAB_PREFIX = 'node_modules::';
+  const [openNodeModulePaths, setOpenNodeModulePaths] = useState<BloxdNodeModuleFilePath[]>([]);
+  const [nodeModuleContents, setNodeModuleContents] = useState<Record<string, string>>({});
+
+  const activeNodeModulePath: BloxdNodeModuleFilePath | null =
+    typeof activeDocumentTab === 'string' && activeDocumentTab.startsWith(NODE_MOD_TAB_PREFIX)
+      ? (activeDocumentTab.slice(NODE_MOD_TAB_PREFIX.length) as BloxdNodeModuleFilePath)
+      : null;
+
   const activeScript =
-    activeDocumentTab !== 'place'
+    activeDocumentTab !== 'place' && !activeNodeModulePath
       ? scripts.find((s) => s.id === activeDocumentTab) || null
       : null;
+
+  const activeNodeModuleScript: StudioScript | null = activeNodeModulePath
+    ? {
+        id: `${NODE_MOD_TAB_PREFIX}${activeNodeModulePath}`,
+        name: activeNodeModulePath,
+        code:
+          nodeModuleContents[activeNodeModulePath] ??
+          getBloxdNodeModuleContent(activeNodeModulePath) ??
+          `// Loading ${activeNodeModulePath}...`,
+        enabled: false,
+        folderId: null,
+        language: activeNodeModulePath.endsWith('.json') ? 'javascript' : 'typescript',
+        kind: 'script',
+      }
+    : null;
 
   useEffect(() => {
     if (isAssistantOpen) {
@@ -190,9 +260,10 @@ export default function App() {
     }
   }, [isAssistantOpen]);
 
-  // Preload starter grass texture on initial mount; other block textures load on demand
+  // Preload starter textures and Bloxd node_modules typings on initial mount
   useEffect(() => {
     preloadAllBloxdyTextures();
+    void loadBloxdNodeModuleTypes();
   }, []);
 
   // Bloxd.io Account Sign-In / Sign-Out handlers
@@ -244,6 +315,7 @@ export default function App() {
         code: defaultCode,
         enabled: true,
         folderId: folderId ?? null,
+        parentScriptId: opts.parentScriptId ?? null,
         language: opts.language || 'javascript',
         kind: opts.kind || (cleanName.toLowerCase() === 'index' ? 'index' : 'script'),
         description: opts.description,
@@ -255,6 +327,51 @@ export default function App() {
       setRibbonTab('script');
     },
     []
+  );
+
+  const handleOpenNodeModule = useCallback(async (relPath: BloxdNodeModuleFilePath) => {
+    const tabId = `node_modules::${relPath}`;
+    setOpenNodeModulePaths((prev) => (prev.includes(relPath) ? prev : [...prev, relPath]));
+    setActiveDocumentTab(tabId);
+    setRibbonTab('script');
+
+    let text = getBloxdNodeModuleContent(relPath);
+    if (text === null) {
+      await loadBloxdNodeModuleTypes();
+      text = getBloxdNodeModuleContent(relPath);
+    }
+    if (text === null) {
+      try {
+        const res = await fetch(`./bloxd-node-modules/${relPath}`);
+        if (res.ok) text = await res.text();
+      } catch {
+        // Ignore fetch errors
+      }
+    }
+    if (text !== null) {
+      setNodeModuleContents((prev) => ({ ...prev, [relPath]: text! }));
+    }
+  }, []);
+
+  const handleCloseNodeModuleTab = useCallback(
+    (relPath: BloxdNodeModuleFilePath) => {
+      const tabId = `node_modules::${relPath}`;
+      setOpenNodeModulePaths((prev) => {
+        const next = prev.filter((p) => p !== relPath);
+        if (activeDocumentTab === tabId) {
+          if (next.length > 0) {
+            setActiveDocumentTab(`node_modules::${next[next.length - 1]}`);
+          } else if (openScriptIds.length > 0) {
+            setActiveDocumentTab(openScriptIds[openScriptIds.length - 1]);
+          } else {
+            setActiveDocumentTab('place');
+            setRibbonTab('home');
+          }
+        }
+        return next;
+      });
+    },
+    [activeDocumentTab, openScriptIds]
   );
 
   const handleSelectScript = useCallback((script: StudioScript) => {
@@ -271,6 +388,9 @@ export default function App() {
           if (next.length > 0) {
             setActiveDocumentTab(next[next.length - 1]);
             setRibbonTab('script');
+          } else if (openNodeModulePaths.length > 0) {
+            setActiveDocumentTab(`node_modules::${openNodeModulePaths[openNodeModulePaths.length - 1]}`);
+            setRibbonTab('script');
           } else {
             setActiveDocumentTab('place');
             setRibbonTab('home');
@@ -279,7 +399,7 @@ export default function App() {
         return next;
       });
     },
-    [activeDocumentTab]
+    [activeDocumentTab, openNodeModulePaths]
   );
 
   const handleSwitchToPlace = useCallback(() => {
@@ -306,14 +426,30 @@ export default function App() {
 
   const handleDeleteScript = useCallback(
     (id: string) => {
-      setScripts((prev) => prev.filter((s) => s.id !== id));
-      handleCloseScriptTab(id);
+      let didDelete = false;
+      setScripts((prev) => {
+        const target = prev.find((s) => s.id === id);
+        if (!target) return prev;
+        const isMain =
+          target.kind === 'index' || /^index(\.(js|ts))?$/i.test(target.name.trim());
+        if (isMain) return prev;
+        didDelete = true;
+        const fallbackParent = target.parentScriptId ?? null;
+        return prev
+          .filter((s) => s.id !== id)
+          .map((s) =>
+            s.parentScriptId === id ? { ...s, parentScriptId: fallbackParent } : s
+          );
+      });
+      if (didDelete) {
+        handleCloseScriptTab(id);
+      }
     },
     [handleCloseScriptTab]
   );
 
   const handleMonetiseInsert = useCallback(
-    (code: string, suggestedScriptName: string, replace = false) => {
+    (code: string, suggestedScriptName: string, replace = false, kind?: StudioScript['kind']) => {
       if (activeScript && scriptEditorControllerRef.current) {
         if (replace) {
           scriptEditorControllerRef.current.insertTemplate(code);
@@ -323,7 +459,7 @@ export default function App() {
         setActiveDocumentTab(activeScript.id);
         return;
       }
-      handleAddScript(suggestedScriptName, folders[0]?.id, code);
+      handleAddScript(suggestedScriptName, folders[0]?.id ?? null, { code, kind });
       setStatusMessage(`Created ${suggestedScriptName} script`);
       setTimeout(() => setStatusMessage(null), 3500);
     },
@@ -679,7 +815,7 @@ export default function App() {
   const handleNewWorld = () => {
     const newId = `place_${Date.now()}`;
     setVoxels(new Map());
-    setWorldName('Place1');
+    setWorldName('Your Bloxd World');
     setSpawnPoint({ x: 0, y: 1, z: 0 });
     setSkyPreset('day');
     setFolders([]);
@@ -702,15 +838,30 @@ export default function App() {
       map.set(makeCoordKey(v.x, v.y, v.z), { blockId: v.blockId });
     }
     const newId = `place_${Date.now()}`;
-    const nextSky: SkyPreset = prefab.id === 'cyber_arena' ? 'night' : 'day';
-    const nextSpawn: VoxelPosition = { x: 0, y: 1, z: 0 };
+    const nextSky: SkyPreset =
+      prefab.id === 'cyber_arena'
+        ? 'night'
+        : prefab.id === 'medieval_watchtower'
+        ? 'sunset'
+        : prefab.id === 'cozy_cottage'
+        ? 'autumn'
+        : 'day';
+    const nextSpawn: VoxelPosition =
+      prefab.id === 'cyber_arena'
+        ? { x: 0, y: 3, z: -5 }
+        : prefab.id === 'medieval_watchtower'
+        ? { x: 0, y: 2, z: 4 }
+        : { x: 0, y: 1, z: 0 };
+    const { folders: templateFolders, scripts: templateScripts } = getTemplateScriptsAndFolders(
+      prefab.id
+    );
 
     setVoxels(map);
     setWorldName(prefab.name);
     setSpawnPoint(nextSpawn);
     setSkyPreset(nextSky);
-    setFolders(INITIAL_FOLDERS);
-    setScripts(INITIAL_SCRIPTS);
+    setFolders(templateFolders);
+    setScripts(templateScripts);
     setOpenScriptIds([]);
     setHistory([]);
     setHistoryIndex(-1);
@@ -727,8 +878,8 @@ export default function App() {
       voxels: map,
       spawnPoint: nextSpawn,
       skyPreset: nextSky,
-      folders: INITIAL_FOLDERS,
-      scripts: INITIAL_SCRIPTS,
+      folders: templateFolders,
+      scripts: templateScripts,
       templateId: prefab.id,
     });
     setRecentPlaces(updated);
@@ -830,6 +981,56 @@ export default function App() {
     .map((id) => scripts.find((s) => s.id === id))
     .filter((s): s is StudioScript => Boolean(s));
 
+  // Dedicated /robloxtobloxd Converter Page
+  if (isRobloxToBloxdOpen) {
+    return (
+      <RobloxToBloxdPage
+        onOpenStudio={() => {
+          if (window.location.pathname.toLowerCase().startsWith('/robloxtobloxd')) {
+            window.history.pushState({}, '', '/');
+          }
+          setIsRobloxToBloxdOpen(false);
+        }}
+        onImportToStudio={(conv: RobloxToBloxdResult) => {
+          const newId = `place_${Date.now()}`;
+          setCurrentPlaceId(newId);
+          setCurrentTemplateId(undefined);
+          setWorldName(conv.gameName);
+          setVoxels(new Map(conv.voxels));
+          setSpawnPoint(conv.spawnPoint);
+          setSkyPreset(conv.skyPreset);
+          setFolders(conv.folders);
+          setScripts(conv.scripts);
+          const indexScript = conv.scripts.find((s) => s.kind === 'index') ?? conv.scripts[0];
+          setOpenScriptIds(indexScript ? [indexScript.id] : []);
+          setActiveDocumentTab('place');
+          setHasActiveSession(true);
+          setShowHomePage(false);
+          setStatusMessage(
+            `Imported ${conv.gameName}: ${conv.stats.voxelCount.toLocaleString()} blocks, ${conv.stats.scriptCount} scripts, ${conv.stats.customAssetCount} custom .glb/.png assets.`
+          );
+          setTimeout(() => setStatusMessage(null), 5000);
+          window.history.pushState({}, '', '/');
+          setIsRobloxToBloxdOpen(false);
+        }}
+      />
+    );
+  }
+
+  // Dedicated Download Page: ONLY rendered on the web, NOT inside the native desktop apps (.exe, .dmg, Linux)
+  if (!isDesktop && isDownloadPageOpen) {
+    return (
+      <DownloadPage
+        onOpenStudio={() => {
+          if (window.location.pathname.startsWith('/download')) {
+            window.history.pushState({}, '', '/');
+          }
+          setIsDownloadPageOpen(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div
       className="flex flex-col h-screen w-screen overflow-hidden bg-[#121214] text-[#e2e8f0] font-sans select-none relative"
@@ -899,6 +1100,14 @@ export default function App() {
             setExportInitialTab('convert');
             setIsExportOpen(true);
           }}
+          onOpenDownload={() => {
+            window.history.pushState({}, '', '/download');
+            setIsDownloadPageOpen(true);
+          }}
+          onOpenRobloxToBloxd={() => {
+            window.history.pushState({}, '', '/robloxtobloxd');
+            setIsRobloxToBloxdOpen(true);
+          }}
           account={account}
           onOpenAccount={() => setIsAccountOpen(true)}
         />
@@ -910,7 +1119,7 @@ export default function App() {
             setWorldName={setWorldName}
             activeTab={ribbonTab}
             setActiveTab={setRibbonTab}
-            hasActiveScript={Boolean(activeScript)}
+            hasActiveScript={Boolean(activeScript || activeNodeModuleScript)}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
             canUndo={historyIndex >= 0}
@@ -970,7 +1179,11 @@ export default function App() {
         onRunScriptOnPlace1={activeScript ? handleRunScriptOnPlace1 : undefined}
         onScriptAskAssistant={() => setIsAssistantOpen(true)}
         onCloseActiveScript={
-          activeScript ? () => handleCloseScriptTab(activeScript.id) : undefined
+          activeScript
+            ? () => handleCloseScriptTab(activeScript.id)
+            : activeNodeModulePath
+            ? () => handleCloseNodeModuleTab(activeNodeModulePath)
+            : undefined
         }
         bloxdUsername={account?.username || null}
         onOpenAccount={() => setIsAccountOpen(true)}
@@ -988,9 +1201,13 @@ export default function App() {
                 title="Open Bloxd Studio AI Dock"
                 aria-label="Open Bloxd Studio AI Dock"
               >
-                <span className="w-5 h-5 rounded bg-gradient-to-tr from-[#0078d4] to-[#06b6d4] flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform">
-                  <Sparkles className="w-3 h-3" />
-                </span>
+                <img
+                  src={bloxdAiLogo}
+                  alt="Bloxd Studio AI"
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded object-cover border border-sky-500/40 shadow-xs group-hover:scale-105 transition-transform"
+                  draggable={false}
+                />
                 <span className="text-[11px] font-semibold tracking-wide text-zinc-300 group-hover:text-white [writing-mode:vertical-rl] rotate-180">
                   Bloxd Studio AI
                 </span>
@@ -1090,11 +1307,45 @@ export default function App() {
                   </div>
                 );
               })}
+              {/* Open node_modules Read-Only Document Tabs */}
+              {openNodeModulePaths.map((relPath) => {
+                const tabId = `node_modules::${relPath}`;
+                const isActive = activeDocumentTab === tabId;
+                return (
+                  <div
+                    key={tabId}
+                    className={`h-full flex items-center border-r border-[#27272a] transition-colors shrink-0 group ${
+                      isActive
+                        ? 'bg-[#121214] text-white font-medium border-t-2 border-t-[#38bdf8]'
+                        : 'bg-[#18181b] text-zinc-400 hover:bg-[#202024] hover:text-zinc-200'
+                    }`}
+                  >
+                    <button
+                      onClick={() => handleOpenNodeModule(relPath)}
+                      className="h-full pl-3 pr-1.5 flex items-center gap-1.5 text-xs font-mono"
+                      title={relPath}
+                    >
+                      <span className="text-[#38bdf8] text-[10px]">.d.ts</span>
+                      <span>{relPath}</span>
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCloseNodeModuleTab(relPath);
+                      }}
+                      className="mr-1.5 p-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white"
+                      title={`Close ${relPath}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
 
           {/* Active Workspace Canvas: Either Full-Area Script Editor OR 3D Viewport + Block Palette */}
-          {activeScript && !isPlaying ? (
+          {(activeScript || activeNodeModuleScript) && !isPlaying ? (
             <Suspense
               fallback={
                 <div className="flex-1 flex items-center justify-center bg-[#121214] text-xs text-zinc-400">
@@ -1103,7 +1354,11 @@ export default function App() {
               }
             >
               <ScriptEditorPane
-                script={activeScript}
+                script={activeScript || activeNodeModuleScript!}
+                scripts={scripts}
+                readOnly={Boolean(activeNodeModuleScript)}
+                readOnlyPath={activeNodeModulePath || undefined}
+                onOpenNodeModule={handleOpenNodeModule}
                 onChangeCode={handleChangeScriptCode}
                 controllerRef={scriptEditorControllerRef}
               />
@@ -1116,6 +1371,7 @@ export default function App() {
                   voxels={voxels}
                   scripts={scripts}
                   worldName={worldName}
+                  playerName={account?.username || null}
                   onModifyVoxels={handleModifyVoxels}
                   activeBlockId={activeBlockId}
                   setActiveBlockId={setActiveBlockId}
@@ -1183,6 +1439,8 @@ export default function App() {
                   onSelectScript={handleSelectScript}
                   onToggleScript={handleToggleScript}
                   onDeleteScript={handleDeleteScript}
+                  activeNodeModulePath={activeNodeModulePath}
+                  onOpenNodeModule={handleOpenNodeModule}
                 />
               </div>
             )}
@@ -1216,6 +1474,8 @@ export default function App() {
           <span>
             {statusMessage
               ? statusMessage
+              : activeNodeModulePath
+              ? `Viewing Bloxd Definition: ${activeNodeModulePath}`
               : activeScript
               ? `Editing Script: ${
                   activeScript.kind === 'index' ||

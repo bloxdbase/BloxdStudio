@@ -45,6 +45,7 @@ interface Viewport3DProps {
   voxels: VoxelMap;
   scripts?: StudioScript[];
   worldName?: string;
+  playerName?: string | null;
   onModifyVoxels: (
     toAdd: Map<string, { blockId: string }>,
     toRemove: Map<string, { blockId: string }>,
@@ -214,7 +215,7 @@ function BloxdAvatarHead({
 }) {
   return (
     <img
-      src="/bloxd-logo.svg"
+      src="./bloxd-logo.svg"
       alt="Bloxd"
       width={size}
       height={size}
@@ -276,7 +277,8 @@ function BloxdAvatarBody() {
 export const Viewport3D: React.FC<Viewport3DProps> = ({
   voxels,
   scripts = [],
-  worldName = 'Place1',
+  worldName = 'Your Bloxd World',
+  playerName = null,
   onModifyVoxels,
   activeBlockId,
   setActiveBlockId,
@@ -294,6 +296,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onRuntimeLog,
   shaderPack = null,
 }) => {
+  const displayName = (playerName && playerName.trim()) || 'Guest';
+  const displayNameRef = useRef(displayName);
+  useEffect(() => {
+    displayNameRef.current = displayName;
+  }, [displayName]);
   const onRuntimeLogRef = useRef(onRuntimeLog);
   useEffect(() => {
     onRuntimeLogRef.current = onRuntimeLog;
@@ -390,7 +397,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [chatLogs, setChatLogs] = useState<ScriptChatMessage[]>([]);
   const [scriptModifiedCount, setScriptModifiedCount] = useState(0);
   const [actionBanner, setActionBanner] = useState<string | null>(null);
+  const actionQueueRef = useRef<Array<{ text: string; durationMs: number }>>([]);
+  const isActionShowingRef = useRef(false);
   const actionTimeoutRef = useRef<number | null>(null);
+  const [activeUiMiddleIdx, setActiveUiMiddleIdx] = useState(0);
   const [interactionPromptText, setInteractionPromptText] = useState<string | null>(null);
   const [targetedBlockInfo, setTargetedBlockInfo] = useState<{
     x: number;
@@ -416,6 +426,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const avatarMeshRef = useRef<THREE.Group | null>(null);
   const shopItems = scripts.filter((s) => s.kind === 'shop_item');
   const parsedUi = useMemo(() => parseBloxdUiFromScripts(scripts), [scripts]);
+
+  useEffect(() => {
+    setActiveUiMiddleIdx(0);
+  }, [parsedUi.middleTextQueue.length]);
+
+  useEffect(() => {
+    const queue = parsedUi.middleTextQueue;
+    if (queue.length <= 1) return;
+    const current = queue[activeUiMiddleIdx % queue.length];
+    const timer = window.setTimeout(() => {
+      setActiveUiMiddleIdx((prev) => (prev + 1) % queue.length);
+    }, current?.durationMs || 2600);
+    return () => window.clearTimeout(timer);
+  }, [parsedUi.middleTextQueue, activeUiMiddleIdx]);
 
   useEffect(() => {
     activeOverlayRef.current = activeOverlay;
@@ -1539,7 +1563,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             ...prev.slice(-14),
             {
               id: `${Date.now()}_emote`,
-              text: 'Player1: 👋',
+              text: `${displayNameRef.current}: 👋`,
               type: 'chat',
               timestamp: Date.now(),
             },
@@ -1701,7 +1725,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     setChatLogs([
       {
         id: `${Date.now()}_join`,
-        text: 'Player1 joined',
+        text: `${displayNameRef.current} joined`,
         type: 'system',
         timestamp: Date.now(),
       },
@@ -1735,6 +1759,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         y: Number((playerRef.current.pos.y - 1.6).toFixed(2)),
         z: Number(playerRef.current.pos.z.toFixed(2)),
       }),
+      getPlayerName: () => displayNameRef.current,
       getPlayerLook: () => {
         const yaw = playerRef.current.yaw;
         const pitch = playerRef.current.pitch;
@@ -1785,10 +1810,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         setChatLogs((prev) => [...prev.slice(-14), msg]);
         onRuntimeLogRef.current?.(msg);
       },
-      onActionMessage: (text) => {
-        setActionBanner(text);
-        if (actionTimeoutRef.current) window.clearTimeout(actionTimeoutRef.current);
-        actionTimeoutRef.current = window.setTimeout(() => setActionBanner(null), 2600);
+      onActionMessage: (text, durationMs = 2400) => {
+        const safeDuration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 2400;
+        const showNext = () => {
+          const next = actionQueueRef.current.shift();
+          if (!next) {
+            isActionShowingRef.current = false;
+            setActionBanner(null);
+            return;
+          }
+          isActionShowingRef.current = true;
+          setActionBanner(next.text);
+          if (actionTimeoutRef.current) window.clearTimeout(actionTimeoutRef.current);
+          actionTimeoutRef.current = window.setTimeout(showNext, next.durationMs);
+        };
+
+        actionQueueRef.current.push({ text, durationMs: safeDuration });
+        if (!isActionShowingRef.current) {
+          showNext();
+        }
       },
       onInteractionPromptChanged: () => {
         const curTarget = targetedBlockRef.current;
@@ -1812,6 +1852,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     return () => {
       runtime.stop();
       runtimeRef.current = null;
+      actionQueueRef.current = [];
+      isActionShowingRef.current = false;
+      setActionBanner(null);
       if (actionTimeoutRef.current) window.clearTimeout(actionTimeoutRef.current);
     };
   }, [isPlaying]);
@@ -2064,7 +2107,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         ...prev.slice(-14),
         {
           id: `${Date.now()}_apply`,
-          text: `Saved ${toAdd.size} placed, ${toRemove.size} removed block(s) to Place1.`,
+          text: `Saved ${toAdd.size} placed, ${toRemove.size} removed block(s) to ${worldName}.`,
           type: 'system',
           timestamp: Date.now(),
         },
@@ -2169,7 +2212,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                       ...prev.slice(-14),
                       {
                         id: `${Date.now()}_emote`,
-                        text: 'Player1: 👋',
+                        text: `${displayName}: 👋`,
                         type: 'chat',
                         timestamp: Date.now(),
                       },
@@ -2551,7 +2594,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 {/* Right Avatar Preview */}
                 <div className="hidden md:flex flex-col items-center gap-3">
                   <div className="bg-[#1b2438]/90 border-2 border-[#0d121f] px-4 py-1 text-white font-black text-base tracking-wide">
-                    Player1
+                    {displayName}
                   </div>
                   <BloxdAvatarBody />
                   <button
@@ -2712,7 +2755,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   {/* Current Player (gold border highlight like ChampionEagle in screenshot) */}
                   <div className="bg-[#364463] border border-[#141c2e] border-l-4 border-l-[#f4c842] px-3 py-2.5 flex items-center gap-2.5">
                     <BloxdAvatarHead size={28} />
-                    <span className="text-[#f4c842] font-black text-sm truncate">Player1</span>
+                    <span className="text-[#f4c842] font-black text-sm truncate">{displayName}</span>
                   </div>
                 </div>
                 <div className="mt-4 px-2 text-xs text-slate-300 font-semibold">
@@ -2731,30 +2774,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             isPlaying ? 'z-[31]' : 'z-20'
           }`}
         >
-          {/* middleTextTop */}
-          {parsedUi.middleTextTop.length > 0 && (
-            <div
-              className={`absolute ${
-                isPlaying ? 'top-14 sm:top-3' : 'top-3'
-              } left-1/2 -translate-x-1/2 px-3 py-1 bg-[#1b2434]/80 border border-white/15 rounded shadow-md text-center whitespace-pre-wrap max-w-[60%]`}
-            >
-              {renderUiSpans(parsedUi.middleTextTop)}
-            </div>
-          )}
-
-          {/* middleTextUpper */}
-          {parsedUi.middleTextUpper.length > 0 && (
-            <div className="absolute top-[22%] left-1/2 -translate-x-1/2 px-3.5 py-1 bg-[#1b2434]/75 border border-white/15 rounded shadow-md text-center whitespace-pre-wrap max-w-[70%]">
-              {renderUiSpans(parsedUi.middleTextUpper)}
-            </div>
-          )}
-
-          {/* middleTextLower */}
-          {parsedUi.middleTextLower.length > 0 && (
-            <div className="absolute bottom-[20%] left-1/2 -translate-x-1/2 px-3.5 py-1 bg-[#1b2434]/80 border border-white/15 rounded shadow-md text-center whitespace-pre-wrap max-w-[70%]">
-              {renderUiSpans(parsedUi.middleTextLower)}
-            </div>
-          )}
+          {/* Single Middle Text Slot (queued items come after) */}
+          {(!isPlaying || !actionBanner) && parsedUi.middleTextQueue.length > 0 && (() => {
+            const activeItem =
+              parsedUi.middleTextQueue[activeUiMiddleIdx % parsedUi.middleTextQueue.length];
+            if (!activeItem || activeItem.spans.length === 0) return null;
+            return (
+              <div className="absolute top-[20%] left-1/2 -translate-x-1/2 px-4 py-1.5 bg-[#1b2434]/80 border border-white/15 rounded shadow-md text-center whitespace-pre-wrap max-w-[70%]">
+                {renderUiSpans(activeItem.spans)}
+              </div>
+            );
+          })()}
 
           {/* customButtons (Left GUI) */}
           {parsedUi.customButtons.length > 0 && (

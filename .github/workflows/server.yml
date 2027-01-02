@@ -1,0 +1,56 @@
+name: Run and verify server.ts
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: production
+      PORT: "3000"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build web app and server.ts bundle
+        run: |
+          npm run build
+          npm run build:server
+
+      - name: Run server.ts and verify API endpoints
+        shell: bash
+        run: |
+          node dist-server/server.mjs &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://127.0.0.1:3000/api/health
+          echo ""
+          curl -fsS http://127.0.0.1:3000/api/bloxd-typings/bundle >/dev/null
+          curl -fsS -o /dev/null -w "GET /api/download/windows -> HTTP %{http_code}\n" http://127.0.0.1:3000/api/download/windows
+          curl -fsS -o /dev/null -w "GET /api/download/macos -> HTTP %{http_code}\n" http://127.0.0.1:3000/api/download/macos
+          curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" http://127.0.0.1:3000/

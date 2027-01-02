@@ -17,6 +17,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import type { BloxdNodeModuleFilePath } from '../../utils/monacoSetup';
 import {
   VoxelMap,
   VoxelPosition,
@@ -43,6 +44,7 @@ export interface ExplorerAddScriptOptions {
   code?: string;
   description?: string;
   shopItem?: ShopItemParams;
+  parentScriptId?: string | null;
 }
 
 interface ExplorerPanelProps {
@@ -65,6 +67,8 @@ interface ExplorerPanelProps {
   onSelectScript: (script: StudioScript) => void;
   onToggleScript: (id: string) => void;
   onDeleteScript: (id: string) => void;
+  activeNodeModulePath?: BloxdNodeModuleFilePath | null;
+  onOpenNodeModule?: (relPath: BloxdNodeModuleFilePath) => void;
 }
 
 export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
@@ -86,6 +90,8 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
   onSelectScript,
   onToggleScript,
   onDeleteScript,
+  activeNodeModulePath = null,
+  onOpenNodeModule,
 }) => {
   useBloxdyTextureVersion();
   const [filterText, setFilterText] = useState('');
@@ -99,9 +105,12 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
     folder_utilities: true,
   });
 
+  const [openScriptsState, setOpenScriptsState] = useState<Record<string, boolean>>({});
+
   // + Insert Menu state (fixed viewport-clamped positioning so scrolling never clips)
   const [addMenuState, setAddMenuState] = useState<{
     folderId: string | null;
+    parentScriptId: string | null;
     top: number;
     left: number;
     maxHeight: number;
@@ -113,13 +122,18 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
   const [creatingItem, setCreatingItem] = useState<{
     type: 'folder' | 'preset';
     folderId?: string | null;
+    parentScriptId?: string | null;
     preset?: ExplorerCreatePreset;
   } | null>(null);
   const [createNameInput, setCreateNameInput] = useState('');
 
-  const openAddMenuAtButton = (target: HTMLElement, folderId: string | null) => {
+  const openAddMenuAtButton = (
+    target: HTMLElement,
+    folderId: string | null,
+    parentScriptId: string | null = null
+  ) => {
     setAddMenuState((prev) => {
-      if (prev && prev.folderId === folderId) return null;
+      if (prev && prev.folderId === folderId && prev.parentScriptId === parentScriptId) return null;
       const rect = target.getBoundingClientRect();
       const menuWidth = 232;
       const viewportPad = 12;
@@ -130,7 +144,7 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
       const openBelow = spaceBelow >= 200 || spaceBelow >= spaceAbove;
       const maxHeight = Math.max(160, Math.min(360, openBelow ? spaceBelow : spaceAbove));
       const top = openBelow ? rect.bottom + 4 : Math.max(viewportPad, rect.top - maxHeight - 4);
-      return { folderId, top, left, maxHeight };
+      return { folderId, parentScriptId, top, left, maxHeight };
     });
   };
 
@@ -167,18 +181,32 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
     }));
   };
 
+  const toggleScriptExpand = (scriptId: string) => {
+    setOpenScriptsState((prev) => ({
+      ...prev,
+      [scriptId]: !(prev[scriptId] ?? true),
+    }));
+  };
+
   const handleStartCreateFolder = () => {
     setAddMenuState(null);
     setCreatingItem({ type: 'folder' });
     setCreateNameInput('ShopCategory');
   };
 
-  const handleStartCreatePreset = (preset: ExplorerCreatePreset, folderId: string | null) => {
+  const handleStartCreatePreset = (
+    preset: ExplorerCreatePreset,
+    folderId: string | null,
+    parentScriptId: string | null = null
+  ) => {
     setAddMenuState(null);
-    setCreatingItem({ type: 'preset', preset, folderId });
+    setCreatingItem({ type: 'preset', preset, folderId, parentScriptId });
     setCreateNameInput(preset.defaultName);
     if (folderId) {
       setOpenFoldersState((prev) => ({ ...prev, [folderId]: true }));
+    }
+    if (parentScriptId) {
+      setOpenScriptsState((prev) => ({ ...prev, [parentScriptId]: true }));
     }
   };
 
@@ -194,8 +222,13 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
       onAddFolder(trimmed);
     } else if (creatingItem.preset) {
       const preset = creatingItem.preset;
-      const folder = creatingItem.folderId
-        ? folders.find((f) => f.id === creatingItem.folderId)
+      const parentScriptId = creatingItem.parentScriptId ?? null;
+      const parentScript = parentScriptId
+        ? scripts.find((s) => s.id === parentScriptId)
+        : null;
+      const resolvedFolderId = creatingItem.folderId ?? parentScript?.folderId ?? null;
+      const folder = resolvedFolderId
+        ? folders.find((f) => f.id === resolvedFolderId)
         : null;
       const categoryKey = folderNameToCategoryKey(folder?.name);
       const shopItem = preset.defaultShopItem
@@ -206,12 +239,23 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
           }
         : undefined;
 
-      onAddScript(trimmed, creatingItem.folderId ?? null, {
+      let code = preset.defaultCode(trimmed, categoryKey);
+      if (parentScript && preset.kind === 'script') {
+        const parentDisplay = parentScript.name.replace(/\.(js|ts)$/i, '') || 'index';
+        if (preset.language === 'typescript') {
+          code = `// Nested module script: ${trimmed} (inside ${parentDisplay})\n// Import in ${parentDisplay}: import { onModuleInit, MODULE_CONFIG } from "./${trimmed}";\n\nexport const MODULE_CONFIG = {\n  name: ${JSON.stringify(trimmed)},\n};\n\nexport function onModuleInit(playerId: PlayerId): void {\n  api.sendMessage(playerId, "Loaded module: " + MODULE_CONFIG.name, { color: "aqua" });\n}\n`;
+        } else {
+          code = `// Nested module script: ${trimmed} (inside ${parentDisplay})\n// Import in ${parentDisplay}: import { onModuleInit, MODULE_CONFIG } from "./${trimmed}";\n\nexport const MODULE_CONFIG = {\n  name: ${JSON.stringify(trimmed)},\n};\n\n/** @param {PlayerId} playerId */\nexport function onModuleInit(playerId) {\n  api.sendMessage(playerId, "Loaded module: " + MODULE_CONFIG.name, { color: "aqua" });\n}\n`;
+        }
+      }
+
+      onAddScript(trimmed, resolvedFolderId, {
         language: preset.language,
         kind: preset.kind,
         description: preset.description,
         shopItem,
-        code: preset.defaultCode(trimmed, categoryKey),
+        parentScriptId,
+        code,
       });
     }
 
@@ -242,7 +286,33 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
       );
     });
 
-  const renderScriptRow = (script: StudioScript) => {
+  const scriptIds = new Set(scripts.map((s) => s.id));
+  const scriptMatchesFilter = (s: StudioScript): boolean => {
+    if (!normalizedFilter) return true;
+    const uiSummary = extractUiPreviewSummary(s)?.toLowerCase() || '';
+    return (
+      s.name.toLowerCase().includes(normalizedFilter) ||
+      uiSummary.includes(normalizedFilter)
+    );
+  };
+
+  const getDirectChildScripts = (parentId: string): StudioScript[] =>
+    scripts.filter((s) => s.parentScriptId === parentId);
+
+  const scriptOrDescendantMatchesFilter = (s: StudioScript, visited = new Set<string>()): boolean => {
+    if (visited.has(s.id)) return false;
+    visited.add(s.id);
+    if (scriptMatchesFilter(s)) return true;
+    return getDirectChildScripts(s.id).some((child) =>
+      scriptOrDescendantMatchesFilter(child, visited)
+    );
+  };
+
+  const renderScriptRow = (script: StudioScript, depth = 0, visited = new Set<string>()) => {
+    if (visited.has(script.id)) return null;
+    const nextVisited = new Set(visited);
+    nextVisited.add(script.id);
+
     const isSelected = activeScriptId === script.id;
     const meta = getScriptKindMeta(script);
     const cleanName = script.name.replace(/\.(js|ts)$/i, '');
@@ -250,92 +320,167 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
     const isMain = script.kind === 'index' || cleanName.toLowerCase() === 'index';
     const displayName = isMain ? `${cleanName || 'index'}${ext}` : cleanName;
     const uiSummary = extractUiPreviewSummary(script);
+    const childScripts = getDirectChildScripts(script.id).filter((c) =>
+      scriptOrDescendantMatchesFilter(c)
+    );
+    const hasChildren = childScripts.length > 0;
+    const isExpanded = openScriptsState[script.id] ?? true;
 
     return (
-      <div
-        key={script.id}
-        className={`rounded transition-colors ${
-          isSelected ? 'bg-[#0284c7] text-white' : 'hover:bg-[#202024] text-zinc-200'
-        }`}
-      >
-        <div className="flex items-center justify-between px-1.5 py-0.5 group">
-          <button
-            onClick={() => onSelectScript(script)}
-            className="flex items-center gap-1.5 truncate text-left flex-1 min-w-0"
-            title={
-              uiSummary
-                ? `${meta.label}: ${displayName} — "${uiSummary}"`
-                : `${meta.label}: ${cleanName}${ext}`
-            }
-          >
-            <i
-              className={`${meta.iconClass} text-[11px] shrink-0 ${
-                isSelected ? 'text-white' : meta.iconColor
-              }`}
-            />
-            <span
-              className={`truncate text-xs ${
-                !script.enabled ? 'opacity-50 line-through' : ''
-              }`}
-            >
-              {displayName}
-            </span>
-            {!isMain && script.language === 'typescript' && (
-              <span
-                className={`text-[9px] font-mono px-1 rounded shrink-0 ${
-                  isSelected ? 'bg-white/20 text-white' : 'bg-sky-950/80 text-sky-300 border border-sky-700/60'
-                }`}
-              >
-                TS
-              </span>
-            )}
-            {script.kind === 'shop_item' && (
-              <span
-                className={`text-[9px] font-mono px-1 rounded shrink-0 ${
-                  isSelected ? 'bg-white/20 text-white' : 'bg-teal-950/80 text-teal-300 border border-teal-700/60'
-                }`}
-              >
-                shop
-              </span>
-            )}
-          </button>
+      <div key={script.id} className="space-y-0.5">
+        <div
+          className={`rounded transition-colors ${
+            isSelected ? 'bg-[#0284c7] text-white' : 'hover:bg-[#202024] text-zinc-200'
+          }`}
+        >
+          <div className="flex items-center justify-between px-1.5 py-0.5 group">
+            <div className="flex items-center gap-1 flex-1 min-w-0">
+              {hasChildren ? (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleScriptExpand(script.id);
+                  }}
+                  className={`p-0.5 shrink-0 rounded ${
+                    isSelected ? 'text-white/90 hover:text-white' : 'text-zinc-400 hover:text-white'
+                  }`}
+                  title={isExpanded ? 'Collapse nested scripts' : 'Expand nested scripts'}
+                >
+                  {isExpanded ? (
+                    <ChevronDown className="w-3 h-3" />
+                  ) : (
+                    <ChevronRight className="w-3 h-3" />
+                  )}
+                </button>
+              ) : null}
 
-          <div
-            className={`flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ${
-              isSelected ? 'opacity-100' : ''
-            }`}
-          >
-            <button
-              onClick={() => onToggleScript(script.id)}
-              className={isSelected ? 'text-white/90 hover:text-white' : 'text-zinc-400 hover:text-white'}
-              title={script.enabled ? 'Disable Script' : 'Enable Script'}
-            >
-              {script.enabled ? (
-                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-              ) : (
-                <Circle className="w-3 h-3 text-zinc-500" />
+              <button
+                onClick={() => onSelectScript(script)}
+                className="flex items-center gap-1.5 truncate text-left flex-1 min-w-0"
+                title={
+                  uiSummary
+                    ? `${meta.label}: ${displayName} — "${uiSummary}"`
+                    : `${meta.label}: ${cleanName}${ext}`
+                }
+              >
+                <i
+                  className={`${meta.iconClass} text-[11px] shrink-0 ${
+                    isSelected ? 'text-white' : meta.iconColor
+                  }`}
+                />
+                <span
+                  className={`truncate text-xs ${
+                    !script.enabled ? 'opacity-50 line-through' : ''
+                  }`}
+                >
+                  {displayName}
+                </span>
+                {!isMain && script.language === 'typescript' && (
+                  <span
+                    className={`text-[9px] font-mono px-1 rounded shrink-0 ${
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-sky-950/80 text-sky-300 border border-sky-700/60'
+                    }`}
+                  >
+                    TS
+                  </span>
+                )}
+                {script.kind === 'shop_item' && (
+                  <span
+                    className={`text-[9px] font-mono px-1 rounded shrink-0 ${
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-teal-950/80 text-teal-300 border border-teal-700/60'
+                    }`}
+                  >
+                    shop
+                  </span>
+                )}
+              </button>
+
+              {onOpenNodeModule && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenNodeModule('@bloxd/globals.d.ts');
+                  }}
+                  className={`text-[9px] font-mono px-1 rounded shrink-0 transition-opacity ${
+                    activeNodeModulePath === '@bloxd/globals.d.ts'
+                      ? 'bg-[#38bdf8] text-black font-semibold opacity-100'
+                      : isSelected
+                      ? 'bg-white/20 text-white hover:bg-white/30 opacity-100'
+                      : isMain
+                      ? 'bg-sky-950/80 text-[#38bdf8] border border-sky-800/60 hover:bg-sky-900/80 opacity-90 group-hover:opacity-100'
+                      : 'bg-sky-950/80 text-[#38bdf8] border border-sky-800/60 hover:bg-sky-900/80 opacity-0 group-hover:opacity-100'
+                  }`}
+                  title="View @bloxd globals (globals.d.ts) attached to this script"
+                >
+                  globals
+                </button>
               )}
-            </button>
-            <button
-              onClick={() => onDeleteScript(script.id)}
-              className={isSelected ? 'text-white/90 hover:text-white' : 'text-zinc-400 hover:text-rose-400'}
-              title="Delete Script"
+            </div>
+
+            <div
+              className={`flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ${
+                isSelected ? 'opacity-100' : ''
+              }`}
             >
-              <Trash2 className="w-3 h-3" />
-            </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openAddMenuAtButton(e.currentTarget, script.folderId ?? null, script.id);
+                }}
+                className={
+                  isSelected
+                    ? 'text-white/90 hover:text-white'
+                    : 'text-zinc-400 hover:text-[#38bdf8]'
+                }
+                title={`Add nested Script or UI inside ${displayName}`}
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+              <button
+                onClick={() => onToggleScript(script.id)}
+                className={isSelected ? 'text-white/90 hover:text-white' : 'text-zinc-400 hover:text-white'}
+                title={script.enabled ? 'Disable Script' : 'Enable Script'}
+              >
+                {script.enabled ? (
+                  <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Circle className="w-3 h-3 text-zinc-500" />
+                )}
+              </button>
+              {!isMain && (
+                <button
+                  onClick={() => onDeleteScript(script.id)}
+                  className={isSelected ? 'text-white/90 hover:text-white' : 'text-zinc-400 hover:text-rose-400'}
+                  title="Delete Script"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
+
+          {uiSummary && (
+            <button
+              onClick={() => onSelectScript(script)}
+              className={`w-full text-left pl-6 pr-2 pb-1 text-[10px] truncate block ${
+                isSelected ? 'text-sky-100' : 'text-sky-300/85'
+              } ${!script.enabled ? 'opacity-50 line-through' : ''}`}
+              title={uiSummary}
+            >
+              {uiSummary}
+            </button>
+          )}
         </div>
 
-        {uiSummary && (
-          <button
-            onClick={() => onSelectScript(script)}
-            className={`w-full text-left pl-6 pr-2 pb-1 text-[10px] truncate block ${
-              isSelected ? 'text-sky-100' : 'text-sky-300/85'
-            } ${!script.enabled ? 'opacity-50 line-through' : ''}`}
-            title={uiSummary}
-          >
-            {uiSummary}
-          </button>
+        {hasChildren && isExpanded && (
+          <div className="pl-3.5 ml-1.5 border-l border-[#27272a] space-y-0.5">
+            {childScripts.map((child) => renderScriptRow(child, depth + 1, nextVisited))}
+          </div>
         )}
       </div>
     );
@@ -343,6 +488,7 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
 
   const scriptPresets = EXPLORER_CREATE_PRESETS.filter((p) => p.kind === 'script');
   const uiPresets = EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('ui_'));
+  const meshEntityPresets = EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('mesh_entity'));
   const entityPresets = EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('entity_'));
   const altActionPresets = EXPLORER_CREATE_PRESETS.filter((p) => p.kind.startsWith('alt_'));
   const monetisePresets = EXPLORER_CREATE_PRESETS.filter(
@@ -350,6 +496,7 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
       p.kind !== 'script' &&
       p.kind !== 'shop_item' &&
       !p.kind.startsWith('ui_') &&
+      !p.kind.startsWith('mesh_entity') &&
       !p.kind.startsWith('entity_') &&
       !p.kind.startsWith('alt_')
   );
@@ -365,9 +512,9 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
         <div className="relative">
           <button
             ref={addBtnRef}
-            onClick={(e) => openAddMenuAtButton(e.currentTarget, null)}
+            onClick={(e) => openAddMenuAtButton(e.currentTarget, null, null)}
             className="w-6 h-5 bg-[#202024] hover:bg-[#27272a] hover:border-[#0284c7] border border-[#3f3f46] text-white rounded flex items-center justify-center transition-colors"
-            title="Add Folder, Script (JS/TS), Monetise Event, or Shop Item"
+            title="Add Folder, Script (JS/TS), UI, Mesh Entity, or Shop Item"
           >
             <Plus className="w-3.5 h-3.5 text-[#38bdf8]" />
           </button>
@@ -382,31 +529,52 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
               }}
               className="fixed w-[232px] bg-[#18181b] border border-[#3f3f46] rounded-md shadow-2xl z-[100] py-1 overflow-y-auto overscroll-contain text-[11px] scrollbar-thin"
             >
-              {addMenuState.folderId && (
+              {addMenuState.parentScriptId ? (
+                <div className="px-2.5 py-1 text-[10px] font-medium text-emerald-300 bg-emerald-950/60 border-b border-emerald-800/60 truncate sticky top-0 z-10">
+                  Inside Script:{' '}
+                  {scripts.find((s) => s.id === addMenuState.parentScriptId)?.name || 'Script'}
+                </div>
+              ) : addMenuState.folderId ? (
                 <div className="px-2.5 py-1 text-[10px] font-medium text-[#38bdf8] bg-sky-950/60 border-b border-sky-800/60 truncate sticky top-0 z-10">
                   Inside: {folders.find((f) => f.id === addMenuState.folderId)?.name || 'Folder'}
                 </div>
-              )}
+              ) : null}
 
               <div className="px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-500">
-                Structure &amp; Scripts
+                {addMenuState.parentScriptId ? 'Nested Script (Imports / Exports)' : 'Structure & Scripts'}
               </div>
-              <button
-                onClick={handleStartCreateFolder}
-                className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-[#27272a] text-zinc-200"
-              >
-                <Folder className="w-3.5 h-3.5 text-amber-400 fill-amber-400/25 shrink-0" />
-                <span>Folder</span>
-              </button>
+              {!addMenuState.parentScriptId && (
+                <button
+                  onClick={handleStartCreateFolder}
+                  className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-[#27272a] text-zinc-200"
+                >
+                  <Folder className="w-3.5 h-3.5 text-amber-400 fill-amber-400/25 shrink-0" />
+                  <span>Folder</span>
+                </button>
+              )}
               {scriptPresets.map((preset) => (
                 <button
                   key={`${preset.kind}_${preset.language}`}
-                  onClick={() => handleStartCreatePreset(preset, addMenuState.folderId)}
+                  onClick={() =>
+                    handleStartCreatePreset(
+                      preset,
+                      addMenuState.folderId,
+                      addMenuState.parentScriptId
+                    )
+                  }
                   className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-[#27272a] text-zinc-200"
-                  title={preset.description}
+                  title={
+                    addMenuState.parentScriptId
+                      ? 'Add nested module script with export & import starter'
+                      : preset.description
+                  }
                 >
                   <i className={`${preset.iconClass} ${preset.iconColor} w-3.5 text-center shrink-0`} />
-                  <span>{preset.label}</span>
+                  <span>
+                    {addMenuState.parentScriptId
+                      ? `Nested ${preset.label}`
+                      : preset.label}
+                  </span>
                 </button>
               ))}
 
@@ -417,8 +585,36 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
               {uiPresets.map((preset) => (
                 <button
                   key={preset.kind}
-                  onClick={() => handleStartCreatePreset(preset, addMenuState.folderId)}
+                  onClick={() =>
+                    handleStartCreatePreset(
+                      preset,
+                      addMenuState.folderId,
+                      addMenuState.parentScriptId
+                    )
+                  }
                   className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-sky-950/60 text-zinc-200"
+                  title={preset.description}
+                >
+                  <i className={`${preset.iconClass} ${preset.iconColor} w-3.5 text-center shrink-0`} />
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+
+              <div className="my-1 border-t border-[#27272a]" />
+              <div className="px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-500">
+                Mesh Entity (attemptCreateMeshEntity)
+              </div>
+              {meshEntityPresets.map((preset) => (
+                <button
+                  key={preset.kind}
+                  onClick={() =>
+                    handleStartCreatePreset(
+                      preset,
+                      addMenuState.folderId,
+                      addMenuState.parentScriptId
+                    )
+                  }
+                  className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-teal-950/60 text-zinc-200"
                   title={preset.description}
                 >
                   <i className={`${preset.iconClass} ${preset.iconColor} w-3.5 text-center shrink-0`} />
@@ -433,7 +629,13 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
               {entityPresets.map((preset) => (
                 <button
                   key={preset.kind}
-                  onClick={() => handleStartCreatePreset(preset, addMenuState.folderId)}
+                  onClick={() =>
+                    handleStartCreatePreset(
+                      preset,
+                      addMenuState.folderId,
+                      addMenuState.parentScriptId
+                    )
+                  }
                   className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-violet-950/60 text-zinc-200"
                   title={preset.description}
                 >
@@ -449,7 +651,13 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
               {altActionPresets.map((preset) => (
                 <button
                   key={preset.kind}
-                  onClick={() => handleStartCreatePreset(preset, addMenuState.folderId)}
+                  onClick={() =>
+                    handleStartCreatePreset(
+                      preset,
+                      addMenuState.folderId,
+                      addMenuState.parentScriptId
+                    )
+                  }
                   className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-rose-950/60 text-zinc-200"
                   title={preset.description}
                 >
@@ -465,7 +673,13 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
               {shopPresets.map((preset) => (
                 <button
                   key={preset.kind}
-                  onClick={() => handleStartCreatePreset(preset, addMenuState.folderId)}
+                  onClick={() =>
+                    handleStartCreatePreset(
+                      preset,
+                      addMenuState.folderId,
+                      addMenuState.parentScriptId
+                    )
+                  }
                   className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-teal-950/60 text-zinc-200"
                   title={preset.description}
                 >
@@ -481,7 +695,13 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
               {monetisePresets.map((preset) => (
                 <button
                   key={preset.kind}
-                  onClick={() => handleStartCreatePreset(preset, addMenuState.folderId)}
+                  onClick={() =>
+                    handleStartCreatePreset(
+                      preset,
+                      addMenuState.folderId,
+                      addMenuState.parentScriptId
+                    )
+                  }
                   className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-amber-950/60 text-zinc-200"
                   title={preset.description}
                 >
@@ -621,34 +841,27 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
                 {scripts
                   .filter((s) => {
                     if (s.folderId) return false;
-                    if (!normalizedFilter) return true;
-                    const uiSummary = extractUiPreviewSummary(s)?.toLowerCase() || '';
-                    return (
-                      s.name.toLowerCase().includes(normalizedFilter) ||
-                      uiSummary.includes(normalizedFilter)
-                    );
+                    if (s.parentScriptId && scriptIds.has(s.parentScriptId)) return false;
+                    return scriptOrDescendantMatchesFilter(s);
                   })
-                  .map(renderScriptRow)}
+                  .map((s) => renderScriptRow(s, 0))}
               </div>
 
               {/* Folders & Scripts */}
               <div className="space-y-0.5">
                 {folders.map((folder) => {
                   const isFolderOpen = openFoldersState[folder.id] ?? true;
+                  const folderMatches = folder.name.toLowerCase().includes(normalizedFilter);
                   const folderScripts = scripts.filter((s) => {
                     if (s.folderId !== folder.id) return false;
-                    if (!normalizedFilter) return true;
-                    const uiSummary = extractUiPreviewSummary(s)?.toLowerCase() || '';
-                    return (
-                      s.name.toLowerCase().includes(normalizedFilter) ||
-                      folder.name.toLowerCase().includes(normalizedFilter) ||
-                      uiSummary.includes(normalizedFilter)
-                    );
+                    if (s.parentScriptId && scriptIds.has(s.parentScriptId)) return false;
+                    if (!normalizedFilter || folderMatches) return true;
+                    return scriptOrDescendantMatchesFilter(s);
                   });
 
                   if (
                     normalizedFilter &&
-                    !folder.name.toLowerCase().includes(normalizedFilter) &&
+                    !folderMatches &&
                     folderScripts.length === 0
                   ) {
                     return null;
@@ -693,7 +906,7 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
 
                       {isFolderOpen && (
                         <div className="pl-4 space-y-0.5">
-                          {folderScripts.map(renderScriptRow)}
+                          {folderScripts.map((s) => renderScriptRow(s, 0))}
                           {folderScripts.length === 0 && !normalizedFilter && (
                             <div className="px-2 py-0.5 text-zinc-500 italic text-[10px]">
                               Empty folder

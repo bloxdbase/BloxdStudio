@@ -190,7 +190,7 @@ export function buildAssistantContext(input: AssistantContextInput = {}): Assist
     : [];
 
   return {
-    worldName: (input.worldName || 'Place1').trim() || 'Place1',
+    worldName: (input.worldName || 'Your Bloxd World').trim() || 'Your Bloxd World',
     voxelsCount: Math.max(0, Math.round(Number(input.voxelsCount) || 0)),
     worldDimensions: {
       width: Math.max(0, Math.round(Number(input.worldDimensions?.width) || 0)),

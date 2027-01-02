@@ -72,7 +72,7 @@ export function saveRecentPlace(params: {
 
   const summary: RecentPlaceSummary = {
     id: params.id,
-    name: params.name.trim() || 'Place1',
+    name: params.name.trim() || 'Your Bloxd World',
     updatedAt: Date.now(),
     blockCount: params.voxels.size,
     scriptCount: params.scripts.length,

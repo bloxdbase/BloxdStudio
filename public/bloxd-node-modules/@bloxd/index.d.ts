@@ -28,6 +28,7 @@ setPosition(entityId: EntityId, x: number | number[], y?: number, z?: number): v
 getLifeformScale(lifeformId: LifeformId): number
 /**
  * Set the visual + physical scale of a lifeform. A scale of 1 is the default size.
+ * Bodies stop growing at 25 blocks wide and 90 tall (a player's at scale 50); past that only the model grows.
  * getLifeformScale returns the scale rounded to 32-bit precision (0.7 reads back as 0.699999988079071).
  *
  * @param lifeformId
@@ -93,10 +94,10 @@ getUnitCoordinatesLifeformWithin(lifeformId: EntityId): number[][]
  */
 showShopTutorial(playerId: PlayerId): void
 /**
- * Get the current shield of an entity.
- * @param entityId
+ * Get the current shield of a lifeform (a player or mob).
+ * @param lifeformId
  */
-getShieldAmount(entityId: EntityId): number
+getShieldAmount(lifeformId: LifeformId): number
 /**
  * Set the current shield of a lifeform.
  *
@@ -105,10 +106,10 @@ getShieldAmount(entityId: EntityId): number
  */
 setShieldAmount(lifeformId: LifeformId, newShieldAmount: number): void
 /**
- * Get the current health of an entity.
- * @param entityId
+ * Get the current health of a lifeform (a player or mob).
+ * @param lifeformId
  */
-getHealth(entityId: PlayerId): number
+getHealth(lifeformId: LifeformId): number
 /**
  * @param lifeformId
  * @param changeAmount Must be an integer. A positive amount will increase the entity's health. A negative amount will decrease the entity's shield first, then their health.
@@ -119,24 +120,28 @@ getHealth(entityId: PlayerId): number
  */
 applyHealthChange(lifeformId: LifeformId, changeAmount: number, whoDidDamage?: LifeformId | { lifeformId: LifeformId; withItem: string }, broadcastLifeformHurt?: boolean): boolean
 /**
- * Set the current health of an entity.
+ * Set the current health of a lifeform (a player or mob).
  * If you want to set their health to more than their current max health, the optional increaseMaxHealthIfNeeded must be true.
  *
- * @param entityId
+ * @param lifeformId
  * @param newHealth Can be null to make the player not have health
  * @param whoDidDamage Optional
  * @param increaseMaxHealthIfNeeded Optional
  *
  * @return Whether this change in health killed the player
  */
-setHealth(entityId: EntityId, newHealth: number | null, whoDidDamage?: LifeformId | { lifeformId: LifeformId; withItem: string }, increaseMaxHealthIfNeeded?: boolean): boolean
+setHealth(lifeformId: LifeformId, newHealth: number | null, whoDidDamage?: LifeformId | { lifeformId: LifeformId; withItem: string }, increaseMaxHealthIfNeeded?: boolean): boolean
 /**
  * Make it as if hittingEId hit hitEId
+ *
+ * A player's hit on another player who is in the air from their own jump is a critical hit (1.25x damage), unless the
+ * attacker is in the air from theirs. If the attacker's \`fallingCritMultiplier\` client option is above 0, their hits while
+ * falling are critical hits too, on players and mobs. No other hit is.
  *
  * @param hittingEId
  * @param hitEId
  * @param dirFacing
- * @param bodyPartHit
+ * @param bodyPartHit The part hit
  * @param overrides
  * @returns whether the attack damaged the lifeform
  */
@@ -193,7 +198,7 @@ attemptApplyDamage({
  */
 createEnchantmentAttributesForItem(itemName: ItemName, enchantmentLevel: number): EnchantmentAttributes
 /**
- * Force respawn a player
+ * Force respawn a player, stopping their motion
  * @param playerId
  * @param respawnPos
  */
@@ -242,7 +247,7 @@ broadcastMessage(message: string | CustomTextStyling, style?: { fontWeight?: num
  */
 sendMessage(playerId: PlayerId, message: string | CustomTextStyling, style?: { fontWeight?: number | string; color?: string }): void
 /**
- * Send a flying middle message to a specific player
+ * Send a flying middle message to a specific player. "+N XP" messages that arrive faster than they show are added up into one ("+3 XP" twice shows "+6 XP"), and at most 6 of them fly at once.
  *
  * @param playerId Id of the player
  * @param message The text contained within the message. Can be either a string or use \`Custom Text Styling\`.
@@ -271,6 +276,7 @@ getClientOption<PassedOption extends ClientOption>(playerId: PlayerId, option: P
  * Will create a new category if it does not exist.
  * If the shop item already exists then it will be replaced.
  * If any per-player overrides exist under the same categoryKey and itemKey then they will be deleted.
+ * A world's shop can hold 1,000 items in 12 categories, with up to 300 items in each. Items created for one player don't count.
  *
  * @param categoryKey - The key of the category to create the item in
  * @param itemKey - The unique key for the item
@@ -307,6 +313,9 @@ configureShopCategory(categoryKey: ShopCategoryKey, config: ShopCategoryConfig):
  * Create a new shop item for a specific player.
  * Will create a new category if it does not exist.
  * Will replace any overrides this player already has for the same item.
+ * Throws an error if the player's shop already has 1,000 items, or 300 in the category, counting the items everyone has. The limit of 12 categories applies too.
+ * Items you create later with createShopItem can take a player past these limits.
+ * Replacing an existing item is always allowed.
  *
  * @param playerId - The player to create the item for
  * @param categoryKey - The key of the category to create the item in
@@ -417,10 +426,12 @@ setOtherEntitySettingToDefault<Setting extends OtherEntitySetting>(relevantPlaye
  * @param clientPredictedBy Play only on clients where the entity clientPredictedBy
  *                          is visible and not the viewing player
  */
-playParticleEffect(opts: TempParticleSystemOpts | ParticlePresetOpts, clientPredictedBy?: EntityId): void
+playParticleEffect(opts: TempParticleSystemOpts | ParticlePresetOpts, clientPredictedBy?: EntityId | null): void
 /**
  * Animates the given entity. Pass \`null\` for \`animation\` to stop the entity's current animation (the
- * \`initialTimeFraction\` and \`animationSpeed\` arguments are ignored in that case).
+ * \`initialTimeFraction\` and \`animationSpeed\` arguments are ignored in that case). Keyframes can rotate, move and
+ * scale each part; a scale multiplies the part's own, so \`[2, 2, 2]\` doubles a head \`api.scalePlayerMeshNodes\` enlarged.
+ * Scale keyframe values are clamped to between -16 and 16.
  *
  * Pass a clip name instead (such as \`"animation.quadruped.head_wave"\`, or just \`"head_wave"\`) to play a clip of the texture pack's or
  * Bloxd's built-in animation on a mob or vehicle that has animation. It adds onto the entity's automatic animation,
@@ -435,7 +446,7 @@ playParticleEffect(opts: TempParticleSystemOpts | ParticlePresetOpts, clientPred
  */
 animateEntity(entityId: EntityId, animation: AnimationSchema | BlockbenchAnimationSchema | string | null, initialTimeFraction?: number, animationSpeed?: number): void
 /**
- * Get the in game name of an entity: a player's name, or "" for a mob nobody named. Use getEntityType for what kind of mob it is.
+ * Get the in game name of an entity: a player's name, or "" for one without a name tag, such as a mob nobody named or a dropped item. Use getEntityType for what kind of mob it is, or getItemDropName for which item. When World Code gets "", an error tells those who can edit it which call to use, once per lobby for dropped items and once for the rest.
  * @param entityId
  */
 getEntityName(entityId: EntityId): string
@@ -464,7 +475,14 @@ getPlayerIdFromDbId(dbId: PlayerDbId): PlayerId | null
  * @returns The persistent database ID for the mob, or null if the mob is not persistent
  */
 getMobDbId(mobId: MobId): MobDbId | null
-
+/**
+ * Kick a player from the lobby, showing them the reason.
+ *
+ * NOTE: In a world's own lobby, World Code can't kick the world's owner or co-owners: they stay and see why.
+ *
+ * @param playerId
+ * @param reason Shown to the kicked player
+ */
 kickPlayer(playerId: PlayerId, reason: string): void
 /**
  * Check if the block at a specific position is in a loaded chunk.
@@ -522,7 +540,7 @@ setBlock(x: number | number[], y: number | BlockName, z?: number, blockName?: Bl
  *
  * @returns "preventChange" if the change was prevented, "preventDrop" if the change was allowed but without dropping any items, and undefined if the change was allowed with an item drop
  */
-attemptWorldChangeBlock(initiatorDbId: PlayerDbId | null, x: number, y: number, z: number, blockName: BlockName, extraInfo?: WorldBlockChangedInfo): "preventChange" | "preventDrop" | void
+attemptWorldChangeBlock(initiatorDbId: PlayerDbId | null, x: number, y: number, z: number, blockName: BlockName, extraInfo?: WorldBlockChangedInfo | null): "preventChange" | "preventDrop" | void
 /**
  * Returns whether a block is solid or not.
  * E.g. Grass block is solid, while water, ladder and water are not.
@@ -647,24 +665,26 @@ getCurrencyAmount(playerId: PlayerId, currencyId: string): number | null
  * @param y
  * @param z
  * @param itemName Name of the item. Any item name, including blocks and 'Air'
- * @param amount The amount of the item in the drop. Defaults to 1 when omitted. Use 0 for a collect-only trigger that does not add to inventory (fires onPlayerPickedUpItem with itemAmount 0).
+ * @param amount The amount of the item in the drop, up to a full inventory (46 stacks of 999). Defaults to 1 when omitted. Use 0 for a collect-only trigger that does not add to inventory (fires onPlayerPickedUpItem with itemAmount 0).
  * @param mergeItems Whether to merge the item into a nearby item of same type, if one exists. Defaults to false.
  * @param attributes Attributes of the item being dropped
  * @param timeTillDespawn Time till the item automatically despawns in milliseconds. Defaults to 5 mins, max of 1 hour.
  * @param dropperId Who dropped the item.
- * @param options Additional options, such as doPhysics and size.
+ * @param options Additional options, such as doPhysics and size. With doPhysics, the physics body is at most 25 blocks across.
  * @returns the id you can pass to setCantPickUpItem, or null if the item drop limit was reached
  */
 createItemDrop(x: number, y: number, z: number, itemName: ItemName, amount?: number | null, mergeItems?: boolean, attributes?: ItemAttributes, timeTillDespawn?: number, dropperId?: LifeformId | null, options?: ItemDropOptions): EntityId | null
 /**
- * Prevent a player from picking up an item. itemId returned by createItemDrop
+ * Prevent a player from picking up an item. itemId returned by createItemDrop.
+ * Each call adds one bar: the player can pick the item up again only once every bar has been reset with resetCanPickUpItem.
  *
  * @param playerId
  * @param itemId
  */
 setCantPickUpItem(playerId: PlayerId, itemId: EntityId): void
 /**
- * Reset a player's ability to pick up an item. itemId returned by createItemDrop
+ * Reset a player's ability to pick up an item. itemId returned by createItemDrop.
+ * Lifts one bar set by setCantPickUpItem: the player can pick the item up again only once every bar has been reset.
  *
  * @param playerId
  * @param itemId
@@ -744,6 +764,7 @@ getItemStat<K extends keyof AnyMetadataItem>(lifeformId: LifeformId | null, item
  * afterEatenItem requires an unstackable food.
  * minChargeStateToUse must be within the item's chargeStages and set on the base item, applying to all its charging variants.
  * fishingRodInfo adjusts existing rods; drops names the replacement mining drop.
+ * fireInterval sets the ms between shots while fire is held (over 150), for an item that already fires on hold (Snowball Launcher, Paintball Guns).
  * Example: setItemStat(playerId, "Iron Dagger", "comboInfo", { comboWindowMs: 1000, comboMultipliers: [1, 1.5, 2] })
  *
  * @param playerId
@@ -916,7 +937,7 @@ setWalkThroughRect(playerId: PlayerId, pos1: number[], pos2: number[], updateTyp
  * @param itemAmount
  * @param attributes An optional object for certain types of item. For guns this can contain the shotsLeft field which is the amount of ammo the gun currently has.
  */
-giveItem(playerId: PlayerId, itemName: ItemName, itemAmount?: number, attributes?: ItemAttributes): number
+giveItem(playerId: PlayerId, itemName: ItemName, itemAmount?: number | null, attributes?: ItemAttributes): number
 /**
  * Whether the player has space in their inventory to get new blocks
  * @param playerId
@@ -997,7 +1018,7 @@ setSelectedInventorySlotI(playerId: PlayerId, newI: number): void
 getSelectedInventorySlotI(playerId: PlayerId): number
 /**
  * Get the currently held item of a player
- * Returns null if no item is being held
+ * Returns null if no item is being held, or for a mob, which has no inventory (a mob's held item is its "heldItemName" mob setting)
  * If an item is held, return an object of the format {name: itemName, amount: amountOfItem}
  *
  * @param playerId
@@ -1104,7 +1125,7 @@ getStandardChestItems(chestPos: number[]): (InvenItem | null)[]
  * @param playerId The player who is interacting with the chest.
  * @param attributes An optional object for certain types of item. For guns this can contain the shotsLeft field which is the amount of ammo the gun currently has.
  */
-setStandardChestItemSlot(chestPos: number[], idx: number, itemName: ItemName, itemAmount?: number, playerId?: PlayerId, attributes?: ItemAttributes): void
+setStandardChestItemSlot(chestPos: number[], idx: number, itemName: ItemName, itemAmount?: number | null, playerId?: PlayerId, attributes?: ItemAttributes): void
 /**
  * Find the index of a particular item in a standard chest
  * @param chestPos
@@ -1137,7 +1158,7 @@ getMoonstoneChestItems(playerId: PlayerId): (InvenItem | null)[]
  * @param itemAmount -1 for infinity. Should not be set, or null, for items that are not stackable.
  * @param metadata An optional object for certain types of item. For guns this can contain the shotsLeft field which is the amount of ammo the gun currently has.
  */
-setMoonstoneChestItemSlot(playerId: PlayerId, idx: number, itemName: ItemName, itemAmount?: number, metadata?: ItemAttributes): void
+setMoonstoneChestItemSlot(playerId: PlayerId, idx: number, itemName: ItemName, itemAmount?: number | null, metadata?: ItemAttributes): void
 /**
  * Store data about a block in a performant manner. Data is cleared when block changes.
  * E.g. chest: \`persisted.chestStr\` is a JSON array of nulls and items, each with a string \`name\`; anything else in it is stored as a load reads it
@@ -1306,7 +1327,7 @@ createMobHerd(): MobHerdId
  *  - name If set, gives the mob a name that will be displayed as a nametag above their head.
  *  - playSoundOnSpawn
  *  - variation
- *  - physicsOpts { width: number; height: number; collidesEntities: boolean }
+ *  - physicsOpts { width: number; height: number; collidesEntities: boolean }. The body is at most 25 blocks wide and 90 tall.
  * @returns null if the mob could not be spawned.
  * This can happen when there are too many mobs in the world for the current number
  * of players in the lobby, or if the area is protected e.g. by spawn area protection.
@@ -1367,7 +1388,7 @@ getMobAiState(mobId: MobId): { state: MobAiState; params: MobAiStateParams<MobAi
  * @param mobId
  * @param state
  * @param params
- * @param opts hold: never time out, ignore nearby players and don't fight back when hit. The mob still leaves the state if its target leaves the game or turns invisible, or if it is tamed.
+ * @param opts hold: never time out, ignore nearby players and don't fight back when hit. If its target leaves the game, or turns invisible while chased or watched, the mob goes idle and its AI takes over again. Taming it also ends the hold.
  */
 setMobAiState<TState extends MobAiState>(mobId: MobId, state: TState, params: MobAiStateParams<TState>, opts?: MobAiStateOptions): void
 /**
@@ -1403,11 +1424,12 @@ deleteThrowable(eId: EntityId): boolean
 /**
  * Try to create a mesh entity. This creates an entity whose mesh position is synced with clients.
  * Set entity position using setPosition
- * There is a limit to the number of mesh entities and throwables that can be created, with an even smaller limit for mesh entities with physics.
+ * There is a limit to the number of mesh entities that can be created: 400 without physics (audio entities count too), 100 with physics (throwables count too).
+ * Separately, each player sees only the nearest 100 mesh entities of one kind (the mesh type, or the block name for a BloxdBlock); farther ones are hidden.
  * @param type
  * @param opts
  * @param name The default name for the nametag
- * @param physicsOptions Physics Options
+ * @param physicsOptions Physics Options. With doPhysics, the physics body is at most 25 blocks across, however big the mesh; the entity collision box is the body grown by widthExpandAmt and heightExpandAmt.
  * @param initiatorId The entity that initiated the creation of the mesh entity.
  * @returns null if the entity creation failed, otherwise the entity ID.
  */
@@ -1435,6 +1457,7 @@ deleteEntity(eId: EntityId): boolean
 deleteMeshEntity(eId: EntityId): boolean
 /**
  * Apply an impulse to an entity
+ * Throws an error if the entity doesn't have a physics body
  *
  * @param eId
  * @param xImpulse
@@ -1451,6 +1474,7 @@ applyImpulse(eId: EntityId, xImpulse: number, yImpulse: number, zImpulse: number
 getVelocity(eId: EntityId): Pos
 /**
  * Set the velocity of an entity
+ * Throws an error if the entity doesn't have a physics body
  *
  * @param eId
  * @param x
@@ -1515,10 +1539,18 @@ setItemAmount(itemId: EntityId, newAmount: number): void
  * WARNING: This change is not immediate, as it takes a while for matchmaking to find out.
  * Also, this will not kick players out of the lobby if set to a lower value than the current player count.
  *
- * @param softMaxPlayers
- * @param maxPlayers
+ * @param softMaxPlayers a whole number of players
+ * @param maxPlayers a whole number of players
  */
 setMaxPlayers(softMaxPlayers: number, maxPlayers: number): void
+/**
+ * Set whether a player who joins while an ad plays enters the world only once the ad ends, so nothing can hurt them
+ * while they can't play. On by default. Turn it off in a round-based game, so a party's players are all in the lobby
+ * when a round starts. Games using the \`@plugins/sessionBasedGame\` plugin have it off already.
+ *
+ * @param joinsWait
+ */
+setJoinsWaitForAds(joinsWait: boolean): void
 /**
  * Tell a player to disconnect from the current lobby and join a new one.
  *
@@ -1527,6 +1559,7 @@ setMaxPlayers(softMaxPlayers: number, maxPlayers: number): void
  * \`classic_playerSchematic|XXXXXXXXXX|<varname>\` for a named sub-variation.
  *
  * NOTE: Players won't disconnect immediately (they may play an ad before being redirected).
+ * In a world's own lobby, the world's owner and co-owners are asked first and can choose to stay.
  *
  * @param playerId
  * @param game Defaults to the current game.
@@ -1584,9 +1617,10 @@ openShop(playerId: PlayerId, toggle?: boolean, forceCategoryKey?: ShopCategoryKe
  * Apply an effect to a lifeform.
  * Can be an inbuilt effect E.g. "Speed" (speed boost), "Damage" (damage boost).
  * For inbuilt just pass the name of the effect and the functionality is handled in-engine.
+ * For inbuilt effects icon and displayName are ignored, with a warning.
  * For custom effect, you pass customEffectInfo. The icon can be an InGameIconName or a bloxd item name.
- * The custom effect onEndCb is an optional helper within which you can undo the effect you applied.
- * Note that onEndCb will not work for press to code boards, code blocks or world code.
+ * onEndCb, for inbuilt and custom effects, runs when the effect ends, is removed or is applied again; undo a custom effect in it.
+ * It doesn't run if the lifeform despawns or leaves first, if the game resets, once the world's code reloads, or if the world's code is out of time when it ends.
  *
  * @param lifeformId
  * @param effectName
@@ -1674,7 +1708,7 @@ setPlayerPose(playerId: PlayerId, pose: PlayerPose, poseOffset?: Pos): void
  * tier (0). Types without tiers (e.g. DEFAULT) must be given a \`null\` tier.
  * @param playerId
  * @param physicsState
- * @param positionOffset - Optional offset to adjust the player's collision box
+ * @param positionOffset - Optional offset to adjust the player's collision box, which is at most 25 blocks wide and 90 tall
  */
 setPlayerPhysicsState(playerId: PlayerId, physicsState: PlayerPhysicsState<PhysicsType>, positionOffset?: Pos): void
 /**
@@ -1711,6 +1745,9 @@ getVehicleSeats(vehicleEId: EntityId): VehicleSeat[]
  *
  * The one default not read from the type/tier is a mob's \`riderOffset\`, which comes from its ride height.
  *
+ * A vehicle whose definition gives it settings over its type/tier (e.g. the Monster Truck's driving icon, the
+ * Amphibious Buggy's handling on water) is spawned with them as overrides, so they read as overridden here.
+ *
  * A per-block setting (e.g. \`"IceCanAutoStep"\`) is \`undefined\` when that block is unlisted, which means
  * the block does not change the setting rather than that the setting is off.
  */
@@ -1723,10 +1760,16 @@ getVehicleSetting<TSetting extends SettableVehicleSetting>(vehicleEId: EntityId,
  * A setting can also be overridden for one block by naming the block first, e.g.
  * \`setVehicleSetting(boatId, "IceCanAutoStep", true)\`. That is stored as an entry of the matching
  * \`<setting>ByBlock\` record, which the physics tick reads as a precomputed block lookup.
+ *
+ * An object setting such as \`steering\` is replaced whole, including one the vehicle's definition gave it: to change
+ * one field, spread the current value, e.g. \`{ ...getVehicleSetting(eId, "steering"), turnRate: 3 }\`.
+ *
+ * The rider's body is at most 25 blocks wide and 90 tall: a larger \`width\` or \`height\` acts as that.
  */
 setVehicleSetting<TSetting extends SettableVehicleSetting>(vehicleEId: EntityId, setting: TSetting, value: SettableVehicleSettingValue<TSetting>): void
 /**
  * Try to spawn a rideable vehicle, which players can mount with an alt action.
+ * A player breaking it removes it without giving them an item: only a vehicle placed from an item gives that item back.
  * There is a limit to the number of mesh entities with physics that can be created.
  * WARNING: Either the "onPlayerAttemptSpawnVehicle" or the "onWorldAttemptSpawnVehicle" game callback will be called
  * depending on whether "spawnerId" is provided. Calling this function inside those callbacks risks infinite recursion.
@@ -1735,7 +1778,7 @@ setVehicleSetting<TSetting extends SettableVehicleSetting>(vehicleEId: EntityId,
  * @param y
  * @param z
  * @param opts Includes:
- *  - spawnerId The ID of the player who spawned the vehicle. The vehicle faces away from them.
+ *  - spawnerId The ID of the player who spawned the vehicle (a player's id only, not a mob's). The vehicle faces away from them.
  * @returns null if the vehicle could not be spawned, otherwise the entity ID of the vehicle.
  */
 attemptSpawnVehicle(vehicleType: MeshEntityVehicleType, x: number, y: number, z: number, opts?: VehicleSpawnOpts): EntityId | null
@@ -1754,7 +1797,7 @@ despawnVehicle(vehicleId: EntityId): void
  */
 addFollowingEntityToPlayer(playerId: EntityId, eId: EntityId, offset?: number[], followsPlayerRotation?: boolean): void
 /**
- * Remove following entity from an entity
+ * Remove following entity from an entity. Does nothing for an entity that follows nothing, such as a dropped item
  * @param playerId
  * @param entityEId
  */
@@ -1782,7 +1825,7 @@ playSound(playerId: PlayerId, soundName: string, volume: number, rate: number, p
 /**
  * See documentation for api.playSound
  */
-broadcastSound(soundName: string, volume: number, rate: number, posSettings?: { playerIdOrPos: EntityId | number[]; maxHearDist?: number; refDistance?: number; }, exceptPlayerId?: PlayerId): void
+broadcastSound(soundName: string, volume: number, rate: number, posSettings?: { playerIdOrPos: EntityId | number[]; maxHearDist?: number; refDistance?: number; }, exceptPlayerId?: PlayerId | null): void
 /**
  * See documentation for api.playSound
  */
@@ -2106,9 +2149,10 @@ removeFromQueue(id: QueuedCommandId): void
  * @param playerId The ID of the player to add the request to.
  * @param parameters The parameters of the request.
  * @param timeoutAfterMs The timeout after which the request will be automatically deleted. A response will not be given and onUiRequestResponded will not be called.
+ * @param fromPlayerId The player the request is from, if any: it is silently not shown to a player who blocked or ignored them, or whom they blocked.
  * @returns The ID of the request. Pass into deleteUiRequest or cross-reference with onUiRequestResponded.
  */
-addUiRequest(playerId: PlayerId, parameters: UiRequestClientParameters, timeoutAfterMs?: number): UiRequestId
+addUiRequest(playerId: PlayerId, parameters: UiRequestClientParameters, timeoutAfterMs?: number, fromPlayerId?: PlayerId): UiRequestId
 /**
  * Add a request for the player to answer in the form of a popup. This blocks the player from doing anything else until they respond.
  *
@@ -2127,9 +2171,10 @@ addUiRequest(playerId: PlayerId, parameters: UiRequestClientParameters, timeoutA
  *
  * @param playerId The ID of the player to add the request to.
  * @param requestText The text of the request.
+ * @param fromPlayerId The player the request is from, if any: it is silently not shown to a player who blocked or ignored them, or whom they blocked.
  * @returns The ID of the request, or null if the request was rate limited. Pass into deleteUiRequest or cross-reference with onUiRequestResponded.
  */
-addUiRequestPopup(playerId: PlayerId, requestText: string): UiRequestId | null
+addUiRequestPopup(playerId: PlayerId, requestText: string, fromPlayerId?: PlayerId): UiRequestId | null
 /**
  * Matchmake a player into a sub-variation of the current custom game.
  * Pass \`"default"\` for the default variation.
@@ -2151,34 +2196,82 @@ getVariation(): string
  */
 isUsingCustomGameTexturePack(playerId: PlayerId): boolean
 /**
- * Get info for one of your game's SuperGems products by its World Code ID.
- * Throws "This is not available" until the game is eligible to sell items.
- * @param productId
- */
-getProductInfo(productId: string): ProductInfo | null
-/**
- * Get info for one of your game's MemberCores memberships by its World Code ID.
- * Throws "This is not available" until the game is eligible to sell items.
- * @param membershipId
- */
-getMembershipInfo(membershipId: string): MembershipInfo | null
-/**
- * Get the list of membership IDs belonging to your game that a player currently holds.
+ * Ask a player to buy one of your game's products for SuperGems. Bloxd shows them a purchase popup with the product's name, icon and price; nothing is charged unless they press Buy. Give them the product in onPlayerProductPurchased. onPurchasePromptClosed tells you how every prompt ended. In the world you export your game from, purchases by players who can edit its code are tests: nothing is charged. Throws "This is not available" until you can sell: see Monetise your game in the docs.
+ *
+ * \`\`\`js
+ * onPlayerProductPurchased = (playerId, productId, promptId, isTest) => {
+ *   if (productId === "diamonds_10") {
+ *     api.giveItem(playerId, "Diamond", 10)
+ *   }
+ * }
+ *
+ * api.promptProductPurchase(playerId, "diamonds_10")
+ * \`\`\`
+ *
  * @param playerId
+ * @param productId The product's ID for World Code, from your game's Monetise tab in Studio: 1-32 of a-z, 0-9 and _, or it throws
+ * @returns The prompt's id, or null if it couldn't open: there's no product with that ID here (see api.getProductInfo), the player already has a prompt open or was prompted 10 times in the last minute, the product isn't on sale (you can still buy it as a test in the world you export your game from), you haven't defined onPlayerProductPurchased or prompted from your code's top level, or it's a world that isn't exported yet or the player can't edit its code. Your Code Editor console says why, unless another prompt was open; in your published game it tells only you, while you're in it
+ */
+promptProductPurchase(playerId: PlayerId, productId: string): string | null
+/**
+ * Ask a player to join one of your game's memberships with their MemberCores. Bloxd shows them a popup with the membership's name, icon and price in MemberCores; nothing changes unless they press Join. A player who is a member already sees that they are instead, with no Join; closing it ends the prompt "declined". Give members their perks in onPlayerMembershipChanged, which also fires for each membership a player already has when they join, and when one ends while they are in your game. onPurchasePromptClosed tells you how every prompt ended. In the world you export your game from, joining is a test for players who can edit its code: it uses no MemberCores and ends the second time they leave, so they can check its perks come back when they rejoin. Throws "This is not available" until you can sell: see Monetise your game in the docs.
+ *
+ * \`\`\`js
+ * onPlayerMembershipChanged = (playerId, membershipId, isActive, isTest) => {
+ *   if (membershipId === "vip") {
+ *     api.setClientOption(playerId, "speedMultiplier", isActive ? 1.5 : 1)
+ *   }
+ * }
+ *
+ * api.promptMembershipPurchase(playerId, "vip")
+ * \`\`\`
+ *
+ * @param playerId
+ * @param membershipId The membership's ID for World Code, from your game's Monetise tab in Studio: 1-32 of a-z, 0-9 and _, or it throws
+ * @returns The prompt's id, or null if it couldn't open: there's no membership with that ID here (see api.getMembershipInfo), the player already has a prompt open or was prompted 10 times in the last minute, the membership isn't on sale (you can still join it as a test in the world you export your game from), you haven't defined onPlayerMembershipChanged or prompted from your code's top level, or it's a world that isn't exported yet or the player can't edit its code. Your Code Editor console says why, unless another prompt was open; in your published game it tells only you, while you're in it
+ */
+promptMembershipPurchase(playerId: PlayerId, membershipId: string): string | null
+/**
+ * Get the memberships of your game a player has. Throws "This is not available" until you can sell: see Monetise your game in the docs.
+ *
+ * \`\`\`js
+ * if (api.getPlayerMemberships(playerId).includes("vip")) {
+ *   api.sendMessage(playerId, "Welcome back, VIP!")
+ * }
+ * \`\`\`
+ *
+ * @param playerId
+ * @returns The IDs for World Code of the player's memberships of your game
  */
 getPlayerMemberships(playerId: PlayerId): string[]
 /**
- * Prompt a player to purchase a SuperGems product. Returns a unique promptId.
- * @param playerId
- * @param productId
+ * Get one of your game's products by its ID, e.g. to show its price before prompting. Throws "This is not available" until you can sell: see Monetise your game in the docs.
+ *
+ * \`\`\`js
+ * const info = api.getProductInfo("diamonds_10")
+ * if (info) {
+ *   api.sendMessage(playerId, info.name + ": " + info.priceSuperGems + " SuperGems")
+ * }
+ * \`\`\`
+ *
+ * @param productId The product's ID for World Code, from your game's Monetise tab in Studio: 1-32 of a-z, 0-9 and _, or it throws
+ * @returns Its \`name\`, \`description\`, \`icon\` (an item or block name, or a Font Awesome icon name such as "star"), \`priceSuperGems\` and \`isOnSale\`: false while players can't buy it in your published game, which is what it says in the world you export it from too (you can still buy it there as a test). null if there's no product with that ID to sell here: a membership's ID (use api.getMembershipInfo), in a world that isn't exported yet, not added yet (a new one takes a minute or two to arrive), rejected before approval, or stopped
  */
-promptProductPurchase(playerId: PlayerId, productId: string): string
+getProductInfo(productId: string): CreatorProductInfo | null
 /**
- * Prompt a player to purchase or join a MemberCores membership. Returns a unique promptId.
- * @param playerId
- * @param membershipId
+ * Get one of your game's memberships by its ID, e.g. to show its price before prompting. Throws "This is not available" until you can sell: see Monetise your game in the docs.
+ *
+ * \`\`\`js
+ * const info = api.getMembershipInfo("vip")
+ * if (info) {
+ *   api.sendMessage(playerId, info.name + ": " + info.priceMemberCores + " MemberCores")
+ * }
+ * \`\`\`
+ *
+ * @param membershipId The membership's ID for World Code, from your game's Monetise tab in Studio: 1-32 of a-z, 0-9 and _, or it throws
+ * @returns Its \`name\`, \`description\`, \`icon\` (an item or block name, or a Font Awesome icon name such as "star"), \`priceMemberCores\` and \`isOnSale\`: false while players can't join it in your published game, which is what it says in the world you export it from too (you can still join it there as a test). null if there's no membership with that ID to sell here: a product's ID (use api.getProductInfo), in a world that isn't exported yet, not added yet (a new one takes a minute or two to arrive), rejected before approval, or stopped
  */
-promptMembershipPurchase(playerId: PlayerId, membershipId: string): string
+getMembershipInfo(membershipId: string): CreatorMembershipInfo | null
 /**
  * Log a message to chat.
 */
@@ -2297,6 +2390,7 @@ export type EntityName = {
 export type Rank = (_TypeOf["ranks"])[number]
 
 export type StyledIcon = {
+	// World Code may not draw the Dev tag's icon or Hyper Rank's logo
 	icon: string
 	style?: {
 		color?: string
@@ -2460,8 +2554,15 @@ export type FollowCameraSettings = CameraSettingsBase & {
 	mode: "follow"
 	/** The entity to follow. Defaults to the player. */
 	target?: EntityId
-	/** Where the camera sits relative to the target, in blocks. */
-	offset: Pos
+	/**
+	 * What the offset is from. "feet" (default): the target's feet. "eye": a player's or mob's eye (anything else's
+	 * position), looking where the target looks, their heading and pitch, unless lookAt or lookDirection is set: watch
+	 * another player through their eyes. A player's body is hidden while the camera is inside it. The player's own eye
+	 * looks level.
+	 */
+	anchor?: CameraFollowAnchor
+	/** Where the camera sits relative to the anchor, in blocks. Default [0, 0, 0]. */
+	offset?: Pos
 	/** "world" (default) keeps the offset on world axes; "target" turns it with the target's heading, +z ahead of the target. */
 	offsetSpace?: CameraOffsetSpace
 	/** What to look at. Defaults to the target. */
@@ -2559,6 +2660,8 @@ export type CameraPlayerLook = {
 
 export type CameraTarget = Pos | EntityId
 
+export type CameraFollowAnchor = (_TypeOf["CAMERA_FOLLOW_ANCHORS"])[number]
+
 export type CameraOffsetSpace = (_TypeOf["CAMERA_OFFSET_SPACES"])[number]
 
 export type CameraPathKeyframe = {
@@ -2579,7 +2682,7 @@ export type ShopCategoryKey = string
 export type ShopItemKey = string
 
 export type ShopItem = {
-	image: string
+	image: string // An item, block or in-game icon name, a Font Awesome icon name or a game texture (.png or .jpg); "SuperGem" or "MemberCore" where you can sell (see Monetise your game)
 	schematicId?: SchematicId
 	cost?: number
 	currency?: string
@@ -2615,10 +2718,22 @@ export type ShopItem = {
 	sell?: boolean // Optional, defaults to false. If true, the sign of "cost" is flipped. So a "cost" of -25 would give the player 25 currency AND be displayed as "25" (instead of -25)
 	sortPriority?: number // Descending, bigger number means closer to the top
 	hidden?: boolean
+	smp?: SmpShopItemMeta // Set by the SMP marketplace plugin only, for its own shop screens
+	loadout?: LoadoutShopItemMeta // Set by Cube Warfare only, for its loadout screen
+	bedwars?: BedwarsShopItemMeta // Set by classic and Lucky Bedwars only, for their shop skin
+	// Set by Bloxd games only, on an item whose button offers HyperRank: what the item shows instead where the player's page
+	// can't sell it (CrazyGames, an app without store billing), such as greyed with no offer, or \`hidden\` for an item that
+	// is only the offer (not drawn; its category's tab and the shop button still count it, so never put one alone in a category)
+	ifHyperRankUnsold?: Pick<ShopItem, "canBuy" | "buyButtonText" | "customTitle" | "description" | "hidden">
 }
 
 export type ShopItemUserInput =
-	| { type: "text"; placeholderText?: string; wordCharsOnly?: boolean; initialValue?: string } // wordCharsOnly defaults to false. If true, only allows \w character (alphanumeric and _). initialValue always takes precedence as the text input value when set.
+	| {
+			type: "text"
+			placeholderText?: string
+			wordCharsOnly?: boolean // Defaults to false. If true, only allows \w character (alphanumeric and _).
+			initialValue?: string // Always takes precedence as the text input value when set.
+	  }
 	| { type: "number"; placeholderText?: string; initialValue?: string }
 	| {
 			type: "dropdown"
@@ -2629,6 +2744,58 @@ export type ShopItemUserInput =
 	  }
 	| { type: "player"; excludedPlayers?: PlayerId[] } // Defaults to excluding the current player
 	| { type: "color"; initialValue?: string }
+
+export type SmpShopItemMeta =
+	/**
+	 * The search box. \`item\` is the player's searched item; \`extra\` and \`excluded\` adjust the creative items it finds;
+	 * \`names\` holds the names this player sees for items a game renamed
+	 */
+	| { kind: "search"; item: string | null; extra?: readonly string[]; excluded?: readonly string[]; names?: Readonly<Record<string, string>> }
+	/** A plain listing or order box for the searched item. \`owned\` is how many the player has */
+	| { kind: "creator"; item: string | null; step: "quantity" | "price"; owned: number; quantity?: number; fee?: SmpListingFeeRule }
+	/** A listing box for one enchanted copy, listed whole */
+	| { kind: "enchantedCreator"; item: string; quantity: number }
+	/** A market listing. \`seller\` is null for the player's own */
+	| { kind: "listing"; item: string; quantity: number; pricePerItem: number; seller: string | null; expiresAt: number }
+	/** An Instant Sell stack */
+	| { kind: "sell"; item: string; quantity: number; pricePerItem: number }
+	/** Gold from a sale, or items back from an expired listing */
+	| { kind: "collect"; type: "sold" | "expired"; item: string; quantity: number; pricePerItem: number }
+	/** One of the player's active listings */
+	| { kind: "myListing"; item: string; quantity: number; pricePerItem: number; expiresAt: number }
+	/** A buy order. \`creator\` is null for the player's own; \`owned\` is how many the player could deliver; \`processing\` while a delivery to it is on its way */
+	| { kind: "order"; item: string; wanted: number; delivered: number; pricePerItem: number; creator: string | null; owned: number; processing?: boolean }
+	/** One of the player's orders, or delivered items left over from one */
+	| { kind: "myOrder"; item: string; wanted: number; delivered: number; collectable: number; pricePerItem: number }
+	/** A placeholder shown when a list is empty */
+	| { kind: "empty" }
+
+export type SmpListingFeeRule = { readonly rate: number; readonly taxFreeAllowance: number }
+
+export type LoadoutShopItemMeta =
+	/** \`gun\` is the gun's item name, for its art and stats */
+	| { kind: "gun"; gun: string; gunClass: LoadoutGunClass; free: boolean; unlocked: boolean; equipped: boolean }
+	/** \`icon\` is the perk's icon name; \`description\` what it does */
+	| { kind: "perk"; icon: string; description: string; free: boolean; unlocked: boolean; equipped: boolean }
+
+export type LoadoutGunClass = "assaultRifle" | "battleRifle" | "smg" | "shotgun" | "sniper" | "marksman" | "machineGun" | "pistol" | "machinePistol"
+
+export type BedwarsShopItemMeta = {
+	/** Holding the tile buys it again and again: only blocks and other stacks, never gear or team upgrades */
+	stackable?: true
+	/** A tiered line's offer (gear, Alarm): how many of its \`total\` tiers the player owns, all of them once maxed */
+	tiers?: { owned: number; total: number }
+	/** One of the Upgrade board's stats, \`tiers.owned\` of its tiers owned: the item is its next tier, or its maxed one */
+	board?: BedwarsBoardStat
+	/** Can no longer be had (Fortified Bed once the bed is gone): shown crossed out rather than owned */
+	lost?: true
+	/** Its Quick Buy entry, the same for every tier of a line: set on the items a player can pin, in every tab */
+	pin?: string
+	/** A team upgrade's next tier as the team funds it: \`paid\` of its \`price\` put in so far */
+	chipIn?: { paid: number; price: number }
+}
+
+export type BedwarsBoardStat = (_TypeOf["bedwarsBoardStats"])[number]
 
 export type SchematicId = string
 
@@ -2641,7 +2808,32 @@ export type ShopCategoryConfig = Partial<{
 	forceRemoveRedDot: boolean
 	sortPriority: number
 	description: string | CustomTextStyling
+	smp: SmpShopCategoryKind // Set by the SMP marketplace plugin with its dedicatedUi option only: clients draw this category's body with the marketplace's own screens
+	loadout: LoadoutShopCategory // Set by Cube Warfare only: clients draw its loadout categories as one loadout screen
+	bedwars: BedwarsShopCategory // Set by classic and Lucky Bedwars only: clients draw a shop holding any as its icon tabs and tiles, others as tabs after them
 }>
+
+export type SmpShopCategoryKind = "sell" | "market" | "collect" | "orders" | "myOrders"
+
+export type LoadoutShopCategory = { slot: "gun" } | { slot: "perk"; tier: number; points: number; pointsCurrency: string }
+
+export type BedwarsShopCategory = {
+	tab: BedwarsShopTab
+	/**
+	 * Quick Buy's, for a player who may edit it: the \`pin\` of each item they pinned, in their order, Reset's list and how
+	 * many they may pin
+	 */
+	quickBuy?: { pins: string[]; defaults: string[]; maxPins: number }
+	/**
+	 * The grid's tiles a row where classic's don't suit: \`columns\`, \`uprightColumns\` on an upright phone. Give every
+	 * Bedwars tab of the shop the same, so the panel keeps its width as tabs come and go
+	 */
+	grid?: { columns: number; uprightColumns: number }
+	/** Its tiles a table \`grid.columns\` wide: an upright phone draws it transposed, each of its rows a column */
+	transposeUpright?: true
+}
+
+export type BedwarsShopTab = "quickBuy" | "blocks" | "combat" | "utility" | "upgrades" | "lucky" | "luckyUpgrades" | "luckyBlocks" | "recycle"
 
 export type OtherEntitySetting = keyof OtherEntitySettings
 
@@ -2653,22 +2845,30 @@ export type EntityNamedNode = PlayerMeshNamedNode
 
 export type PlayerMeshNamedNode = (_TypeOf["playerMeshNamedNodes"])[number]
 
+export type ColourOrGradient = string | LinearGradient
+
+export type LinearGradient = Readonly<{
+	colours: readonly string[]
+	angle?: number
+}>
+
 export type LobbyLeaderboardValues = Record<string, string | number | CustomTextStyling>
 
 export type ChatTags = CustomTextStyling[]
 
 export type NameTagInfo = {
-	backgroundColor?: string
+	// A CSS colour, or a linear gradient ({ colours: ["black", "purple"], angle?: 90 })
+	backgroundColor?: ColourOrGradient
 	content?: (CustomTextStyling[number] | RankInfo)[]
 	subtitle?: (CustomTextStyling[number] | RankInfo)[]
-	subtitleBackgroundColor?: string
+	subtitleBackgroundColor?: ColourOrGradient
 	minLighting?: number
 	healthbar?: HealthbarInfo
 	border?: NameTagBorder
 }
 
 export type RankInfo = {
-	// Font Awesome icon name
+	// Font Awesome icon name, or hyperRankLogoIcon
 	icon: string
 	mainRGB: string
 	// Defaults to mainRGB
@@ -2701,7 +2901,8 @@ export type HealthbarInfo = Readonly<{
 }>
 
 export type NameTagBorder = Readonly<{
-	colour: string
+	// A CSS colour, or a linear gradient across the frame; a glow glows in the gradient's first colour
+	colour: ColourOrGradient
 	// Visual preset:
 	// - "solid": a flat outline.
 	// - "glow": an outline with an outer glow - reads as powerful/elite, ideal for bosses.
@@ -2794,6 +2995,7 @@ export type KeyframeSchema = Readonly<{
 	timeFraction: number
 	rotation?: LerpPointSchema // Rotations are assumed to be in radians.
 	position?: LerpPointSchema // Position offsets in mesh-local units; (0, 0, 0) means the node's rest pose.
+	scale?: LerpPointSchema // Multipliers of the node's own scale, clamped to -16..16; (1, 1, 1) leaves it as it is.
 }>
 
 export type LerpPointSchema =
@@ -2814,16 +3016,16 @@ export type LerpModeSchema = "linear" | "catmull-rom-spline"
 
 export type BlockbenchLoopModeSchema = boolean | "hold_on_last_frame"
 
-export type BlockbenchAnimationTimelineSchema = Point | Readonly<Record<TimestampString, BlockbenchAnimationFrameSchema>>
+export type BlockbenchAnimationTimelineSchema<P = Point> = P | Readonly<Record<TimestampString, BlockbenchAnimationFrameSchema<P>>>
 
 export type TimestampString = string
 
-export type BlockbenchAnimationFrameSchema =
-	| Point
+export type BlockbenchAnimationFrameSchema<P = Point> =
+	| P
 	| Readonly<{
 			lerp_mode?: BlockbenchLerpModeSchema
-			pre?: Point // When lerping towards a point, we lerp towards its pre.
-			post: Point // When lerping away from a point, we lerp away from its post.
+			pre?: P // When lerping towards a point, we lerp towards its pre.
+			post: P // When lerping away from a point, we lerp away from its post.
 	  }>
 
 export type BlockbenchLerpModeSchema = "linear" | "catmullrom"
@@ -2841,6 +3043,9 @@ export type BlockbenchBonesAnimationSchema = Readonly<Record<NodeName, Blockbenc
 export type BlockbenchBoneAnimationSchema = Readonly<{
 	rotation?: BlockbenchAnimationTimelineSchema // Blockbench rotations are in degrees.
 	position?: BlockbenchAnimationTimelineSchema // Blockbench position offsets in mesh-local units; rest pose is (0, 0, 0).
+	// Multipliers of the node's own scale, clamped to -16..16; (1, 1, 1) leaves it as it is. A number scales every axis
+	// alike, as Blockbench writes a uniform scale.
+	scale?: BlockbenchAnimationTimelineSchema<Point | number>
 }>
 
 export type MobId = LifeformId
@@ -2853,9 +3058,13 @@ export type BlockId = number
 
 export type WorldBlockChangedInfo = {
 	cause: WorldBlockChangedCause | null
+	/** Cause FluidFlow: the cell the fluid flows in from, so a claim can let its own water flow within it */
+	flowFrom?: readonly [number, number, number]
+	/** Cause StemFruit or Sapling: the stem or sapling growing the block, so a claim lets what grows inside it grow within it */
+	growFrom?: readonly [number, number, number]
 }
 
-export type WorldBlockChangedCause = "Paintball" | "FloorCreator" | "Sapling" | "StemFruit" | "MeltingIce" | "Explosion" | "AutoShape"
+export type WorldBlockChangedCause = "Paintball" | "FloorCreator" | "Sapling" | "StemFruit" | "MeltingIce" | "Explosion" | "AutoShape" | "FluidFlow"
 
 export type GameChunk = {
 	blockData: any
@@ -2905,7 +3114,10 @@ export type AudioEntityOpts = {
 export type AnimParams = {
 	animTextures: string[]
 	animationInterval: number
-	/** Whether each frame fades into the next over its interval (Minecraft's \`interpolate\`), rather than cutting to it. Default true. */
+	/**
+	 * Whether each frame fades into the next (Minecraft's \`interpolate\`), rather than cutting to it: one in-between frame
+	 * per pair, at half the interval, for intervals of 200 ms or more. Default true.
+	 */
 	interpolateFrames?: boolean
 }
 
@@ -3371,7 +3583,8 @@ export type MobAiStateOptions = {
 	/**
 	 * Keep the mob in this state until you set another one: it never times out, ignores nearby players and doesn't
 	 * fight back when hit. It still leaves the state when the state ends itself, such as when its target leaves the
-	 * game or turns invisible, or when it is tamed. A charge can't be held: it lasts one leg as usual.
+	 * game, or turns invisible while chased or watched, or when it is tamed. A charge can't be held: it lasts one leg
+	 * as usual.
 	 */
 	hold?: boolean
 }
@@ -3421,6 +3634,8 @@ export type Cosmetics = Record<CosmeticType, CosmeticName>
 
 export type LeaderboardMeshOpts = CommonMeshEntityOpts & {
 	leaderboard: string
+	/** Which board it ranks. Defaults to allTime. */
+	window?: LeaderboardWindow
 	title?: string
 	scoreLabel?: string
 	/** Uniform scale of the 2.5 by 3.75 block board. Defaults to 1. */
@@ -3434,6 +3649,8 @@ export type LeaderboardMeshOpts = CommonMeshEntityOpts & {
 export type CosmeticType = (_TypeOf["cosmeticTypes"])[number]
 
 export type CosmeticName = string
+
+export type LeaderboardWindow = (_TypeOf["allLeaderboardWindows"])[number]
 
 export type QTEType = keyof QTEDefinitions
 
@@ -3866,27 +4083,7 @@ export type UgcCurrencyInfo = {
 	subtext?: string | CustomTextStyling
 }
 
-export type ProductInfo = {
-	id: string
-	name: string
-	description?: string
-	icon?: string
-	price: number
-	onSale?: boolean
-}
-
-export type MembershipInfo = {
-	id: string
-	name: string
-	description?: string
-	icon?: string
-	price: number
-	onSale?: boolean
-}
-
-export type PurchasePromptOutcome = "purchased" | "cancelled" | "failed" | "left" | string
-
-export type UserCallbacks = "tick" | "onClose" | "onPlayerJoin" | "onPlayerLeave" | "onPlayerJump" | "onRespawnRequest" | "playerCommand" | "onPlayerChat" | "onPlayerAttemptChangeBlock" | "onPlayerChangeBlock" | "onBlockStand" | "onBlockStandStart" | "onBlockStandStop" | "onPlayerAttemptCraft" | "onPlayerCraft" | "onPlayerAttemptOpenChest" | "onPlayerOpenedChest" | "onPlayerMoveItemOutOfInventory" | "onPlayerDropItem" | "onPlayerPickedUpItem" | "onPlayerSelectInventorySlot" | "onPlayerAttack" | "onPlayerDamagingOtherPlayer" | "onPlayerDamagingMob" | "onMobDamagingPlayer" | "onMobDamagingOtherMob" | "onAttemptKillPlayer" | "onPlayerKilledOtherPlayer" | "onMobKilledPlayer" | "onPlayerKilledMob" | "onMobKilledOtherMob" | "onPlayerPotionEffect" | "onPlayerDamagingMeshEntity" | "onPlayerBreakMeshEntity" | "onPlayerUsedThrowable" | "onPlayerThrowableHitTerrain" | "onTouchscreenActionButton" | "onPlayerMoveInvenItem" | "onPlayerMoveItemIntoIdxs" | "onPlayerSwapInvenSlots" | "onPlayerMoveInvenItemWithAmt" | "onPlayerAttemptAltAction" | "onPlayerAltAction" | "onPlayerClick" | "onPlayerClickUp" | "onClientOptionUpdated" | "onMobSettingUpdated" | "onInventoryUpdated" | "onChestUpdated" | "onWorldAttemptChangeBlock" | "onWorldChangeBlock" | "onCreateBloxdMeshEntity" | "onEntityCollision" | "onPlayerAttemptSpawnMob" | "onWorldAttemptSpawnMob" | "onPlayerSpawnMob" | "onWorldSpawnMob" | "onWorldAttemptDespawnMob" | "onMobDespawned" | "onPlayerAttemptSpawnVehicle" | "onWorldAttemptSpawnVehicle" | "onPlayerSpawnVehicle" | "onWorldSpawnVehicle" | "onVehicleDespawned" | "onEntityDeleted" | "onChunkLoaded" | "onPlayerRequestChunk" | "onItemDropCreated" | "onPlayerStartChargingItem" | "onPlayerFinishChargingItem" | "onPlayerAttemptFish" | "onPlayerSucceededFishCatch" | "onPlayerFailedFishCatch" | "onPlayerFinishQTE" | "onPlayerToggledShopMenu" | "onPlayerBoughtShopItem" | "onPlayerPlayedEmote" | "onPlayerEnteredVehicle" | "onPlayerExitedVehicle" | "onPlayerPressedButton" | "onPlayerReleasedButton" | "onUiRequestResponded" | "onPlayerProductPurchased" | "onPlayerJoinProductRefund" | "onPlayerMembershipChanged" | "onPurchasePromptClosed" | "doPeriodicSave"
+export type UserCallbacks = "tick" | "onClose" | "onPlayerJoin" | "onPlayerLeave" | "onPlayerJump" | "onRespawnRequest" | "playerCommand" | "onPlayerChat" | "onPlayerAttemptChangeBlock" | "onPlayerChangeBlock" | "onBlockStand" | "onBlockStandStart" | "onBlockStandStop" | "onPlayerAttemptCraft" | "onPlayerCraft" | "onPlayerAttemptOpenChest" | "onPlayerOpenedChest" | "onPlayerMoveItemOutOfInventory" | "onPlayerDropItem" | "onPlayerPickedUpItem" | "onPlayerSelectInventorySlot" | "onPlayerAttack" | "onPlayerDamagingOtherPlayer" | "onPlayerDamagingMob" | "onMobDamagingPlayer" | "onMobDamagingOtherMob" | "onAttemptKillPlayer" | "onPlayerKilledOtherPlayer" | "onMobKilledPlayer" | "onPlayerKilledMob" | "onMobKilledOtherMob" | "onPlayerPotionEffect" | "onPlayerReceivingKnockback" | "onPlayerDamagingMeshEntity" | "onPlayerBreakMeshEntity" | "onPlayerUsedThrowable" | "onPlayerThrowableHitTerrain" | "onTouchscreenActionButton" | "onPlayerMoveInvenItem" | "onPlayerMoveItemIntoIdxs" | "onPlayerSwapInvenSlots" | "onPlayerMoveInvenItemWithAmt" | "onPlayerAttemptAltAction" | "onPlayerAltAction" | "onPlayerClick" | "onPlayerClickUp" | "onClientOptionUpdated" | "onMobSettingUpdated" | "onInventoryUpdated" | "onChestUpdated" | "onWorldAttemptChangeBlock" | "onWorldChangeBlock" | "onCreateBloxdMeshEntity" | "onEntityCollision" | "onPlayerAttemptSpawnMob" | "onWorldAttemptSpawnMob" | "onPlayerSpawnMob" | "onWorldSpawnMob" | "onWorldAttemptDespawnMob" | "onMobDespawned" | "onPlayerAttemptSpawnVehicle" | "onWorldAttemptSpawnVehicle" | "onPlayerSpawnVehicle" | "onWorldSpawnVehicle" | "onVehicleDespawned" | "onEntityDeleted" | "onChunkLoaded" | "onPlayerRequestChunk" | "onItemDropCreated" | "onPlayerStartChargingItem" | "onPlayerFinishChargingItem" | "onPlayerAttemptFish" | "onPlayerSucceededFishCatch" | "onPlayerFailedFishCatch" | "onPlayerFinishQTE" | "onPlayerToggledShopMenu" | "onPlayerBoughtShopItem" | "onPlayerPlayedEmote" | "onPlayerEnteredVehicle" | "onPlayerExitedVehicle" | "onPlayerPressedButton" | "onPlayerReleasedButton" | "onUiRequestResponded" | "onPlayerProductPurchased" | "onPlayerJoinProductRefund" | "onPlayerMembershipChanged" | "onPurchasePromptClosed" | "doPeriodicSave"
 
 export type WorldGamemode = (_TypeOf["worldGamemodes"])[number]
 
@@ -3904,6 +4101,10 @@ export type UiRequestClientParameters = {
 	autoDismissAfterMs?: number
 }
 
+export type CreatorProductInfo = Readonly<{ name: string; description: string; icon: string; priceSuperGems: number; isOnSale: boolean }>
+
+export type CreatorMembershipInfo = Readonly<{ name: string; description: string; icon: string; priceMemberCores: number; isOnSale: boolean }>
+
 export type MultiBlockInfo = {
 	positions: { block: string; id: number; x: number; y: number; z: number }[]
 }
@@ -3913,6 +4114,8 @@ export type DamageInfo = Readonly<{
 }>
 
 export type BoughtShopItem = Omit<ShopItem, "boughtCallback" | "schematicId" | "isRewardedAd">
+
+export type CreatorPurchasePromptOutcome = "purchased" | "declined" | "failed" | "unavailable" | "left"
 
 export type OnPlayerChatObjectResponse = Record<PlayerId, false | ChatMessageObject>
 
@@ -3934,13 +4137,15 @@ export interface _TypeOf {
 	lifeformBodyParts: readonly ["Torso", "Head", "ArmRight", "ArmLeft", "LegLeft", "LegRight"]
 	damageCauses: readonly ["Melee", "Projectile", "Gun", "Explosion", "Spikes", "Fall", "Stomp", "Thorns", "Effect"]
 	enchantmentTiers: readonly ["Tier 1", "Tier 2", "Tier 3", "Tier 4", "Tier 5"]
-	ranks: readonly ["developer", "admin", "super", "youtuber", "creatorLevel1", "creatorLevel2", "creatorLevel3"]
-	noaActions: readonly ["forward", "backward", "left", "right", "sprint", "jump", "crouch", "primary-fire", "alt-fire", "SpecialAction1", "SpecialAction2", "ReloadGun", "DropItem", "mid-fire", "Zoom", "SwapCameraZoom", "OpenInventory", "OpenLobbyLeaderboard", "OpenShop", "OpenCharacterCustomization", "OpenSettings", "OpenInviteLink", "OpenTasksAndLeaderboard", "OpenCodeEditor", "OpenEmoteWheel", "HideUi", "ShowDebugOverlay", "HotBarSlot1", "HotBarSlot2", "HotBarSlot3", "HotBarSlot4", "HotBarSlot5", "HotBarSlot6", "HotBarSlot7", "HotBarSlot8", "HotBarSlot9", "HotBarSlot10", "toggleFreeCam", "freeCamForward", "freeCamBackward", "freeCamLeft", "freeCamRight", "freeCamUp", "freeCamDown", "recordGame", "recordClip", "replayViewerOpen", "replayPlayPause", "replaySkipBack", "replaySkipForward", "replayChangeCameraMode", "replayLoad", "replaySave", "replaySaveAs", "replayExit", "replaySpeedUp", "replaySpeedDown", "replayTimelineZoomIn", "replayTimelineZoomOut", "replayRecordKeyframe", "replayExportVideo"]
+	ranks: readonly ["developer", "admin", "super", "hyper", "youtuber", "creatorLevel1", "creatorLevel2", "creatorLevel3"]
+	noaActions: readonly ["forward", "backward", "left", "right", "sprint", "jump", "crouch", "primary-fire", "alt-fire", "SpecialAction1", "SpecialAction2", "ReloadGun", "DropItem", "mid-fire", "Zoom", "SwapCameraZoom", "OpenInventory", "OpenLobbyLeaderboard", "OpenShop", "OpenCharacterCustomization", "OpenSettings", "OpenSettingsPage", "OpenInviteLink", "OpenTasksAndLeaderboard", "OpenCodeEditor", "OpenEmoteWheel", "HideUi", "ShowDebugOverlay", "HotBarSlot1", "HotBarSlot2", "HotBarSlot3", "HotBarSlot4", "HotBarSlot5", "HotBarSlot6", "HotBarSlot7", "HotBarSlot8", "HotBarSlot9", "HotBarSlot10", "toggleFreeCam", "freeCamForward", "freeCamBackward", "freeCamLeft", "freeCamRight", "freeCamUp", "freeCamDown", "recordGame", "recordClip", "replayViewerOpen", "replayPlayPause", "replaySkipBack", "replaySkipForward", "replayChangeCameraMode", "replayLoad", "replaySave", "replaySaveAs", "replayExit", "replaySpeedUp", "replaySpeedDown", "replayTimelineZoomIn", "replayTimelineZoomOut", "replayRecordKeyframe", "replayExportVideo"]
 	SPEECH_VOICE_PRESETS: { readonly soft: { readonly waveform: "sine"; readonly pitchHz: 300; readonly glideSemitones: -0.5; readonly durationMs: 80; readonly attackMs: 6; readonly releaseMs: 18; readonly lowpassHz: any; readonly volume: 0.6; readonly intonation: { readonly variationSemitones: 1.2; readonly declineSemitones: 1.5; readonly questionRiseSemitones: 3.5; readonly exclaimLiftSemitones: 1.5; }; readonly syllableMs: 60; }; readonly regular: { readonly waveform: "triangle"; readonly pitchHz: 195; readonly glideSemitones: -0.6; readonly durationMs: 70; readonly attackMs: 2; readonly releaseMs: 12; readonly lowpassHz: any; readonly volume: 1; readonly intonation: { readonly variationSemitones: 1.5; readonly declineSemitones: 2; readonly questionRiseSemitones: 4; readonly exclaimLiftSemitones: 2; }; readonly syllableMs: 52; }; readonly dark: { readonly waveform: "sawtooth"; readonly pitchHz: 80; readonly glideSemitones: -0.6; readonly durationMs: 85; readonly attackMs: 6; readonly releaseMs: 16; readonly lowpassHz: 420; readonly volume: 1.05; readonly intonation: { readonly variationSemitones: 1; readonly declineSemitones: 3.5; readonly questionRiseSemitones: 2.5; readonly exclaimLiftSemitones: 1; }; readonly syllableMs: 64; }; readonly "high-pitched": { readonly waveform: "triangle"; readonly pitchHz: 300; readonly glideSemitones: -0.8; readonly durationMs: 55; readonly attackMs: 2; readonly releaseMs: 10; readonly lowpassHz: any; readonly volume: 0.8; readonly intonation: { readonly variationSemitones: 2.2; readonly declineSemitones: 2; readonly questionRiseSemitones: 5; readonly exclaimLiftSemitones: 3; }; readonly syllableMs: 44; }; readonly gruff: { readonly waveform: "sawtooth"; readonly pitchHz: 105; readonly glideSemitones: -0.8; readonly durationMs: 75; readonly attackMs: 4; readonly releaseMs: 14; readonly lowpassHz: 900; readonly volume: 0.85; readonly intonation: { readonly variationSemitones: 1.2; readonly declineSemitones: 3; readonly questionRiseSemitones: 3; readonly exclaimLiftSemitones: 2; }; readonly syllableMs: 58; }; readonly lively: { readonly waveform: "square"; readonly pitchHz: 230; readonly glideSemitones: 0.6; readonly durationMs: 55; readonly attackMs: 2; readonly releaseMs: 10; readonly lowpassHz: 2400; readonly volume: 0.5; readonly intonation: { readonly variationSemitones: 2.6; readonly declineSemitones: 1.5; readonly questionRiseSemitones: 5; readonly exclaimLiftSemitones: 3.5; }; readonly syllableMs: 44; }; readonly posh: { readonly waveform: "triangle"; readonly pitchHz: 175; readonly glideSemitones: 1.2; readonly durationMs: 90; readonly attackMs: 6; readonly releaseMs: 20; readonly lowpassHz: 2000; readonly volume: 1; readonly intonation: { readonly variationSemitones: 2; readonly declineSemitones: 4; readonly questionRiseSemitones: 5; readonly exclaimLiftSemitones: 2.5; }; readonly syllableMs: 60; }; readonly mechanical: { readonly waveform: "square"; readonly pitchHz: 140; readonly glideSemitones: 0; readonly durationMs: 60; readonly attackMs: 0; readonly releaseMs: 4; readonly lowpassHz: 1400; readonly volume: 0.55; readonly intonation: { readonly variationSemitones: 0; readonly declineSemitones: 0; readonly questionRiseSemitones: 0; readonly exclaimLiftSemitones: 0; }; readonly syllableMs: 62; }; }
 	SPEECH_SYNTH_WAVEFORMS: readonly ["sine", "triangle", "square", "sawtooth"]
 	CAMERA_EASING_NAMES: readonly ["linear", "easeIn", "easeOut", "easeInOut"]
 	CAMERA_PLAYER_FACINGS: readonly ["movement", "camera", "cursor"]
+	CAMERA_FOLLOW_ANCHORS: readonly ["feet", "eye"]
 	CAMERA_OFFSET_SPACES: readonly ["world", "target"]
+	bedwarsBoardStats: readonly ["damage", "protection", "generator"]
 	shopItemBadgeTypes: readonly ["new", "lucky"]
 	playerMeshNamedNodes: readonly ["TorsoNode", "HeadMesh", "ArmRightMesh", "ArmLeftMesh", "LegLeftMesh", "LegRightMesh"]
 	healthbarDisplays: readonly ["always", "never", "onDamage"]
@@ -3950,7 +4155,7 @@ export interface _TypeOf {
 	stairsCorners: readonly ["innerLeft", "innerRight", "outerLeft", "outerRight"]
 	mobTypes: readonly ["Pig", "Cow", "Sheep", "Horse", "Camel", "Iron Goofy Golem", "Gold Goofy Golem", "Diamond Goofy Golem", "Moonstone Goofy Golem", "Deer", "Slime", "Wolf", "Wildcat", "Spirit Golem", "Spirit Wolf", "Spirit Bear", "Spirit Stag", "Spirit Gorilla", "Bear", "Stag", "Gold Watermelon Stag", "Gorilla", "Cave Golem", "Draugr Zombie", "Draugr Skeleton", "Frost Golem", "Frost Zombie", "Frost Skeleton", "Draugr Knight", "Draugr Huntress", "Magma Golem", "Draugr Warper", "Frost Wraith", "Draugr Reaver", "Stalker", "Crone", "Iron Guardian", "Gold Guardian", "Diamond Guardian", "Moonstone Guardian", "Tiki Terror", "NPC", "67", "Bobino Musculino", "Capitano Explovissimo", "Desert Fennec", "Armour Collector", "Furnace Knight", "Lil Knight", "Glass Gremlin", "Glass Bro", "Lord Vulcan", "Zombie", "Skeleton", "Mummy", "Scorpion", "Vulcanite", "Evil Tome", "Magma Toad"]
 	gunCategories: readonly ["semi_automatic", "submachine", "rifle", "pistol", "shotgun"]
-	customItemStats: readonly ["ttb", "displayName", "harvestLevel", "stoodOnSpeedMultiplier", "specialToolDrop", "specialToolBonusDrops", "drops", "onMinedAura", "description", "altActionable", "eatHealAmt", "eatShieldAmt", "afterEatenItem", "minChargeStateToUse", "damage", "attackRange", "attackCooldownMs", "abilityCooldownMs", "dashImpulse", "knockbackHorizontalScalar", "knockbackVerticalScalar", "comboInfo", "velocityMultiplier", "fishingRodInfo", "secondaryDamage", "absorbThrowable", "armourReduction", "knockbackReduction", "CrosshairText", "gunStats", "showInCreativeInven", "bridgeLength"]
+	customItemStats: readonly ["ttb", "displayName", "harvestLevel", "stoodOnSpeedMultiplier", "specialToolDrop", "specialToolBonusDrops", "drops", "onMinedAura", "description", "altActionable", "eatHealAmt", "eatShieldAmt", "afterEatenItem", "minChargeStateToUse", "damage", "attackRange", "attackCooldownMs", "abilityCooldownMs", "dashImpulse", "knockbackHorizontalScalar", "knockbackVerticalScalar", "comboInfo", "velocityMultiplier", "fishingRodInfo", "secondaryDamage", "absorbThrowable", "armourReduction", "knockbackReduction", "CrosshairText", "gunStats", "showInCreativeInven", "bridgeLength", "fireInterval"]
 	lifeformTypes: readonly ["Player", "Pig", "Cow", "Sheep", "Horse", "Camel", "Iron Goofy Golem", "Gold Goofy Golem", "Diamond Goofy Golem", "Moonstone Goofy Golem", "Deer", "Slime", "Wolf", "Wildcat", "Spirit Golem", "Spirit Wolf", "Spirit Bear", "Spirit Stag", "Spirit Gorilla", "Bear", "Stag", "Gold Watermelon Stag", "Gorilla", "Cave Golem", "Draugr Zombie", "Draugr Skeleton", "Frost Golem", "Frost Zombie", "Frost Skeleton", "Draugr Knight", "Draugr Huntress", "Magma Golem", "Draugr Warper", "Frost Wraith", "Draugr Reaver", "Stalker", "Crone", "Iron Guardian", "Gold Guardian", "Diamond Guardian", "Moonstone Guardian", "Tiki Terror", "NPC", "67", "Bobino Musculino", "Capitano Explovissimo", "Desert Fennec", "Armour Collector", "Furnace Knight", "Lil Knight", "Glass Gremlin", "Glass Bro", "Lord Vulcan", "Zombie", "Skeleton", "Mummy", "Scorpion", "Vulcanite", "Evil Tome", "Magma Toad"]
 	mobVariations: { readonly Pig: readonly ["default"]; readonly Cow: readonly ["default", "cream"]; readonly Sheep: readonly ["default", "black", "red", "orange", "pink", "purple", "yellow", "blue", "brown", "cyan", "gray", "green", "lightBlue", "lightGray", "lime", "magenta"]; readonly Horse: readonly ["default", "black", "brown", "cream"]; readonly Camel: readonly ["default", "brown"]; readonly Slime: readonly ["default"]; readonly "Cave Golem": readonly ["default", "iron", "corrupted"]; readonly "Draugr Zombie": readonly ["default", "longHairChestplate", "longHairClothed", "shortHairClothed", "flower", "flower2", "mushroom", "vine", "vine2", "corrupted", "corrupted2"]; readonly "Draugr Skeleton": readonly ["default"]; readonly "Frost Golem": readonly ["default"]; readonly "Frost Zombie": readonly ["default", "longHairChestplate", "shortHairClothed"]; readonly "Frost Skeleton": readonly ["default"]; readonly "Draugr Knight": readonly ["default"]; readonly Wolf: readonly ["default", "white", "brown", "grey", "spectral"]; readonly Bear: readonly ["default"]; readonly Deer: readonly ["default"]; readonly Stag: readonly ["default"]; readonly "Gold Watermelon Stag": readonly ["default"]; readonly Gorilla: readonly ["default"]; readonly Wildcat: readonly ["default", "tabby", "grey", "black", "calico", "siamese", "leopard"]; readonly "Magma Golem": readonly ["default"]; readonly "Draugr Huntress": readonly ["default", "chainmail"]; readonly "Spirit Golem": readonly ["default"]; readonly "Spirit Wolf": readonly ["default"]; readonly "Spirit Bear": readonly ["default"]; readonly "Spirit Stag": readonly ["default"]; readonly "Spirit Gorilla": readonly ["default"]; readonly "Draugr Warper": readonly ["default"]; readonly "Frost Wraith": readonly ["default", "tattered", "frostKing", "accursed"]; readonly "Draugr Reaver": readonly ["default"]; readonly Stalker: readonly ["default", "crimson", "frost", "void"]; readonly Crone: readonly ["default"]; readonly "Iron Guardian": readonly ["default"]; readonly "Gold Guardian": readonly ["default"]; readonly "Diamond Guardian": readonly ["default"]; readonly "Moonstone Guardian": readonly ["default"]; readonly "Iron Goofy Golem": readonly ["default", "flaking", "patchy", "shedding", "bare", "stone"]; readonly "Gold Goofy Golem": readonly ["default", "flaking", "patchy", "shedding", "bare", "stone"]; readonly "Diamond Goofy Golem": readonly ["default", "flaking", "patchy", "shedding", "bare", "stone"]; readonly "Moonstone Goofy Golem": readonly ["default", "flaking", "patchy", "shedding", "bare", "stone"]; readonly "Tiki Terror": readonly ["default", "titan", "tormentor", "tyrant"]; readonly NPC: readonly ["default", "emma", "leo", "isabel", "sanjay", "imara", "enoch", "sara", "carmen", "chef"]; readonly "67": readonly ["default"]; readonly "Bobino Musculino": readonly ["default"]; readonly "Capitano Explovissimo": readonly ["default"]; readonly "Desert Fennec": readonly ["default"]; readonly "Armour Collector": readonly ["default"]; readonly "Furnace Knight": readonly ["default"]; readonly "Lil Knight": readonly ["default"]; readonly "Glass Gremlin": readonly ["default"]; readonly "Glass Bro": readonly ["default"]; readonly "Lord Vulcan": readonly ["default"]; readonly Zombie: readonly ["default"]; readonly Skeleton: readonly ["default"]; readonly Mummy: readonly ["default"]; readonly Scorpion: readonly ["default"]; readonly Vulcanite: readonly ["default"]; readonly "Evil Tome": readonly ["default"]; readonly "Magma Toad": readonly ["default"]; }
 	mobSettings: readonly ["variation", "name", "maxHealth", "initialHealth", "idleSound", "attackSound", "secondaryAttackSound", "hurtSound", "onDeathItemDrops", "onDeathParticleTexture", "onDeathAura", "baseWalkingSpeed", "baseRunningSpeed", "walkingSpeedMultiplier", "runningSpeedMultiplier", "jumpCount", "baseJumpImpulseXZ", "baseJumpImpulseY", "jumpMultiplier", "runAwayRadius", "chaseRadius", "territoryRadius", "hostilityRadius", "stoppingRadius", "attackInterval", "attackRadius", "secondaryAttackRadius", "attackDamage", "secondaryAttackDamage", "isReceivingDamageCooldownGlobal", "knockbackReceivedMultiplier", "attackImpulse", "secondaryAttackImpulse", "rangedAttackInaccuracy", "burstAttackInfo", "secondaryBurstAttackInfo", "heldItemName", "heldItemEnchantmentTier", "armour", "attackItemName", "secondaryAttackItemName", "swingArmOnAttack", "swingArmOnSecondaryAttack", "attackEffectName", "attackEffectDuration", "warpTargetSpecialAttackInfo", "combatTetherInfo", "evadeInfo", "chargeSpecialAttackInfo", "tameInfo", "onTamedHealthMultiplier", "petInfo", "ownerDbId", "minFollowingRadius", "maxFollowingRadius", "isRideable", "healthRegen", "ridingSpeedMult", "bridgeInfo", "walkingSlideInfo", "runningSlideInfo", "walkingJumpInfo", "runningJumpInfo", "walkingRandomFacingInfo", "runningRandomFacingInfo", "metaInfo"]
@@ -3960,10 +4165,11 @@ export interface _TypeOf {
 	MAX_MOB_FEED_LEVEL: 5
 	mobLevelUpBonuses: readonly ["Renaming", "Special Drops", "Thorns", "Rainbow Wool", "Max Health +", "Damage +", "Riding Speed +", "Passenger Speed +", "Double Poop", "Self Yield", "Painting", "Friends", "Pack Leader", "Poison Claws", "Mob Power", "Mob Yield", "Feed Aura", "Antlers"]
 	mobAiStates: readonly ["idle", "disabled", "idleBeforeTurning", "turning", "idleBeforeWalking", "walking", "runningAway", "chasing", "turningBeforeCharging", "charging", "following", "watching", "walkingToPosition", "runningToPosition"]
-	cosmeticTypes: readonly ["skin", "hat", "head", "eyebrows", "eyes", "back", "body", "legs", "shoes", "cape", "nameColour", "profileEffect", "emote"]
+	cosmeticTypes: readonly ["skin", "hat", "head", "eyebrows", "eyes", "back", "body", "legs", "shoes", "cape", "nameColour", "profileEffect", "emote", "pet", "aura", "hands", "walk"]
+	allLeaderboardWindows: readonly ["allTime", "daily", "weekly"]
 	ingameIconNames: readonly ["Damage", "Damage Reduction", "Speed", "VoidJump", "Fist", "Frozen", "Hydrated", "Invisible", "Jump Boost", "Poisoned", "Slowness", "Weakness", "Health Regen", "Healing Pulse", "Haste", "Double Jump", "Heat Resistance", "Gliding", "Boating", "Obsidian Boating", "Riding", "Bunny Hop", "FallDamage", "Feather Falling", "Thief", "X-Ray Vision", "Mining Yield", "Brain Rot", "Rested Damage", "Rested Haste", "Rested Speed", "Rested Farming Yield", "Rested Aura", "Blindness", "Pickpocketer", "Lifesteal", "Bounciness", "Air Walk", "Wall Climbing", "Thorns", "Poopy", "Glowing", "Night Vision", "Irradiated", "Draugr Knight Head", "Draugr Warper Head", "Magma Golem Head", "Mystery Fish", "Damage Enchantment", "Critical Damage Enchantment", "Attack Speed Enchantment", "Protection Enchantment", "Health Enchantment", "Health Regen Enchantment", "Stomp Damage Enchantment", "Knockback Resist Enchantment", "Arrow Speed Enchantment", "Arrow Damage Enchantment", "Quick Charge Enchantment", "Break Speed Enchantment", "Momentum Enchantment", "Mining Yield Enchantment", "Farming Yield Enchantment", "Mining Aura Enchantment", "Digging Aura Enchantment", "Lumber Aura Enchantment", "Farming Aura Enchantment", "Vertical Knockback Enchantment", "Horizontal Knockback Enchantment", "Firecracker Cooldown Enchantment", "Firecracker Boost Enchantment", "Gliding Speed Enchantment", "Self Yield", "Friends", "Riding Speed", "Feed Aura", "Double Poop", "Mob Slayer", "Rainbow Wool", "Pack Leader", "Max Health", "Poison Claws", "Mob Yield", "Antlers Bonus", "Health", "HealthShield", "Cross", "Friendship", "Dotted Friendship", "Hunger", "Empty Hunger", "Pixelated Heart", "Question Mark", "Trader Black", "Trader Blue", "Trader Piggy"]
 	perBlockVehicleSettings: readonly ["canAutoStep", "speedMultiplier"]
-	meshEntityVehiclesTypes: readonly ["Boat", "Obsidian Boat", "Hovercraft", "Yellow Kart", "White Kart", "Red Kart", "Purple Kart", "Pink Kart", "Orange Kart", "Magenta Kart", "Lime Kart", "Light Gray Kart", "Light Blue Kart", "Green Kart", "Gray Kart", "Cyan Kart", "Brown Kart", "Blue Kart", "Black Kart", "Off Roader", "Gold Mining Drill", "Iron Mining Drill", "Diamond Mining Drill", "Moonstone Mining Drill", "Armored Car", "Light Blue Car", "Speedboat"]
+	meshEntityVehiclesTypes: readonly ["Boat", "Obsidian Boat", "Hovercraft", "Yellow Kart", "White Kart", "Red Kart", "Purple Kart", "Pink Kart", "Orange Kart", "Magenta Kart", "Lime Kart", "Light Gray Kart", "Light Blue Kart", "Green Kart", "Gray Kart", "Cyan Kart", "Brown Kart", "Blue Kart", "Black Kart", "Off Roader", "Gold Mining Drill", "Iron Mining Drill", "Diamond Mining Drill", "Moonstone Mining Drill", "Armored Car", "Light Blue Car", "Speedboat", "City Mini", "Muscle Car", "Police Car", "F1 Racer", "Truck", "Monster Truck", "Amphibious Buggy", "Motorcycle"]
 	worldGamemodes: readonly ["survival", "peaceful", "creative", "survivaladventure", "peacefuladventure", "spectator"]
 	QUEUED_COMMAND_STATUS_STRINGS: { readonly 0: "NOT_IN_QUEUE"; readonly 1: "WAITING_TO_RUN"; readonly 2: "CURRENTLY_RUNNING"; }
 	ItemMetaInfo: {
@@ -4038,7 +4244,7 @@ export interface _TypeOf {
 			unlit?: boolean
 			emissiveColor?: Vec3
 			backFaceCulling?: boolean
-			/** The model's texture is \`frames\` frames stacked top to bottom, each shown for \`animationInterval\` ms, rounded to whole 100 ms ticks. Its UVs cover the first. */
+			/** The model's texture is \`frames\` frames stacked top to bottom, each shown for \`animationInterval\` ms, 100 at least. Its UVs cover the first. */
 			textureAnimation?: { frames: number; animationInterval: number }
 		}
 		absorbThrowable?: boolean
@@ -4229,7 +4435,7 @@ export type ClientOptions = {
 		/** How long an ez bridging block grows before it is solid. 0 places it instantly. Null uses 900ms, or instant in creative. */
 		ezBridgingGrowMs: number
 		ezTowering: boolean
-		/** How long an ez towering block grows before it is solid. 0 places it instantly. Null uses 900ms, or instant in creative. */
+		/** How long an ez towering block grows before it is solid, for players who can't jump up (flying, no jump, or able to fly); everyone else jumps instead. 0 places it instantly. Null uses 900ms, or instant in creative. */
 		ezToweringGrowMs: number
 		speedMultiplier: number
 		crouchingSpeed: number
@@ -4253,9 +4459,13 @@ export type ClientOptions = {
 		useFullInventory: boolean
 		/** Hotbar/inventory panel colour as a hex string e.g. #682323; slot shades derive from it */
 		inventoryColourOverride: string
+		/** Hotbar slots (0-based) that pulse to draw the player's eye, e.g. to the item a tutorial wants them to use. [] for none. */
+		highlightedHotbarSlots: number[]
 		canCraft: boolean
 		canFish: boolean
 		canPickUpItems: boolean
+		/** Whether an item the player drops or a block they break drops shows at once on their screen, before the server drops it */
+		predictDroppedItems: boolean
 		playerZoom: number
 		zoomOutDistance: number
 		maxPlayerZoom: number
@@ -4264,9 +4474,11 @@ export type ClientOptions = {
 		/** used if canChange is true but useInventory is false */
 		defaultBlock: string
 		cantChangeError: string | CustomTextStyling
+		/** null shows cantChangeError */
 		cantBreakError: string | CustomTextStyling
+		/** null shows cantChangeError */
 		cantBuildError: string | CustomTextStyling
-		/** The contents of the action button. Supports custom text styling. onTouchscreenActionButton will be called when button pressed. */
+		/** null for no button. The contents of the action button. Supports custom text styling. onTouchscreenActionButton will be called when button pressed. */
 		touchscreenActionButton: string | CustomTextStyling
 		strictFluidBuckets: boolean
 		preserveProtectedFluidSources: boolean
@@ -4295,10 +4507,15 @@ export type ClientOptions = {
 		dialogue: Readonly<{ line: DialogueText; speakerName?: string | CustomTextStyling; voice?: SpeechVoice; animateIn?: boolean; }>
 		/** Allows player to select a channel that is passed as argument to onPlayerChat. See engineGameplayTypes.ts for expected format */
 		chatChannels: { channelName: string; elementContent: string | CustomTextStyling; elementBgColor: string; }[]
+		/** Turns on canFly and useCreativeInventory, whatever they are set to */
 		creative: boolean
-		/** while in creative */
+		/** Flight without the rest of creative mode, which gives it too */
+		canFly: boolean
+		/** The creative menu without the rest of creative mode, which gives it too */
+		useCreativeInventory: boolean
+		/** while flying (creative or canFly) */
 		flySpeedMultiplier: number
-		/** Ignored if creative is false */
+		/** Ignored unless creative or useCreativeInventory is true */
 		canPickBlocks: boolean
 		/** Position of the compass target. If string, will be parsed as a player id */
 		compassTarget: string | number | number[]
@@ -4372,6 +4589,8 @@ export type ClientOptions = {
 		horizontalKnockbackMultiplier: number
 		/** Mult for vertical knockback when dealing damage */
 		verticalKnockbackMultiplier: number
+		/** Damage multiplier for the player's melee hits while they are falling, shown as critical hits. 0 for none */
+		fallingCritMultiplier: number
 		/** Mult for the damage done by "stomping" on a lifeform, i.e.: falling on them wearing Spiked Boots. */
 		stompDamageMultiplier: number
 		/** Radius around the player that will be affected by the stomp damage. */
@@ -4390,6 +4609,8 @@ export type ClientOptions = {
 		airAccScale: number
 		/** Whether to allow players to strafe and conserve momentum while airborne */
 		airMomentumConservation: boolean
+		/** Whether a player leaving a moving surface (a conveyor) keeps moving with it until they land */
+		airKeepsSurfaceVelocity: boolean
 		/** Multiplier applied to gravity during normal movement */
 		gravityMultiplier: number
 		/** How much the player bounces off of solid blocks */
@@ -4422,6 +4643,8 @@ export type ClientOptions = {
 		cameraPositionOffset: [number, number, number]
 		/** Where the camera is and what it looks at: the player's own ("default"), or a fixed, follow, path or frame camera. */
 		gameCamera: CameraSettings
+		/** The player this one spectates, seeing their HUD from a chase camera; null: not spectating */
+		spectatingPlayer: string
 		/** When null, just use the player's graphics setting. When set, forces lighting on (true) or off (false). */
 		lightingOverride: boolean
 		/** Sky light colour override - hex string e.g. #ffffff. */
@@ -4442,6 +4665,7 @@ export type ClientOptions = {
 		canRecordReplays: boolean
 		/** Renders a terrain-following strip of animated chevron arrows on the ground from this player to the target position. Optional \`colour\` is any CSS colour string (e.g. "red", "#ffaa00", "rgb(255,0,0)"), or null for default white. */
 		groundArrowPath: { target: [number, number, number]; colour?: string; }
+		/** null or [] for none */
 		customButtons: CustomButtonsType
 	}
 
@@ -4457,7 +4681,7 @@ export type OtherEntitySettings = {
 		lockHeadToBody: boolean
 		killfeedColour: string
 		meshScaling: EntityMeshScalingMap
-		colorInLobbyLeaderboard: string
+		colorInLobbyLeaderboard: ColourOrGradient
 		lobbyLeaderboardValues: LobbyLeaderboardValues
 		lobbyLeaderboardTags: ChatTags
 		nameTagInfo: NameTagInfo

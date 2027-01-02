@@ -14,11 +14,24 @@ import {
 } from './src/utils/assistantHelpers.ts';
 import { buildWindowsBundleZip, sanitizeWindowsAppUrl } from './src/utils/windowsPackage.ts';
 import { buildMacOsBundleZip } from './src/utils/macosPackage.ts';
+import { buildLinuxBundleZip } from './src/utils/linuxPackage.ts';
+import {
+  buildWindowsExe,
+  buildMacOsDmg,
+  buildLinuxAppImage,
+  buildLinuxDeb,
+  buildAllDesktopBundleZip,
+} from './src/utils/executableGenerators.ts';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const APP_ROOT = process.env.BLOXD_APP_ROOT
+  ? path.resolve(process.env.BLOXD_APP_ROOT)
+  : path.basename(__dirname) === 'dist-server'
+  ? path.resolve(__dirname, '..')
+  : __dirname;
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -40,7 +53,12 @@ const TRANSPARENT_1X1_PNG = Buffer.from(
 );
 let typingsBundleJsonCache: string | null = null;
 
-// 1a. Single-request cached JSON bundle for textures (offline, 0 external requests)
+// 1a. Health endpoint for GitHub Actions & desktop wrapper readiness checks
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'bloxd-studio' });
+});
+
+// 1a-2. Single-request cached JSON bundle for textures (offline, 0 external requests)
 app.get('/api/bloxdy-textures/bundle', async (_req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=86400');
@@ -49,6 +67,7 @@ app.get('/api/bloxdy-textures/bundle', async (_req, res) => {
 
 // 1b. Single-request cached JSON bundle of @bloxd & @plugins TypeScript declarations
 const BLOXD_TYPING_FILES = [
+  'tsconfig.json',
   '@bloxd/package.json',
   '@bloxd/index.d.ts',
   '@bloxd/globals.d.ts',
@@ -69,7 +88,7 @@ app.get('/api/bloxd-typings/bundle', async (_req, res) => {
       const files: Record<string, string> = {};
       for (const relPath of BLOXD_TYPING_FILES) {
         try {
-          const fullPath = path.join(__dirname, 'public/bloxd-node-modules', relPath);
+          const fullPath = path.join(APP_ROOT, 'public/bloxd-node-modules', relPath);
           files[relPath] = await fs.readFile(fullPath, 'utf8');
         } catch {
           // Skip missing file
@@ -233,7 +252,7 @@ async function resolveAppUrlAndIcon(req: express.Request): Promise<{
   let iconBuffer: Buffer | null = null;
   try {
     iconBuffer = await fs.readFile(
-      path.join(__dirname, 'public/assets/aistudio/bloxd_studio_logo_9c6320de.png')
+      path.join(APP_ROOT, 'public/assets/aistudio/bloxd_studio_logo_9c6320de.png')
     );
   } catch {
     iconBuffer = null;
@@ -261,6 +280,25 @@ app.get('/api/download/windows', async (req, res) => {
   }
 });
 
+// 1d-2. Direct Windows .EXE App Installer / Standalone Executable
+app.get('/api/download/windows/exe', async (req, res) => {
+  try {
+    const { resolvedUrl, iconBuffer } = await resolveAppUrlAndIcon(req);
+    const exeBuffer = await buildWindowsExe({
+      appUrl: resolvedUrl,
+      iconPngBuffer: iconBuffer,
+    });
+
+    res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+    res.setHeader('Content-Disposition', 'attachment; filename="Bloxd-Studio-1.0.0-Setup.exe"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(exeBuffer);
+  } catch (err: any) {
+    console.error('Error building Windows .exe:', err);
+    res.status(500).json({ error: 'Failed to generate Windows .exe binary.' });
+  }
+});
+
 // 1e. macOS Desktop App Installer (.app bundle script + Electron DMG builder) (.zip)
 app.get('/api/download/macos', async (req, res) => {
   try {
@@ -277,6 +315,101 @@ app.get('/api/download/macos', async (req, res) => {
   } catch (err: any) {
     console.error('Error building macOS download bundle:', err);
     res.status(500).json({ error: 'Failed to generate macOS installer package.' });
+  }
+});
+
+// 1e-2. Direct macOS .DMG Disk Image App
+app.get('/api/download/macos/dmg', async (req, res) => {
+  try {
+    const { resolvedUrl, iconBuffer } = await resolveAppUrlAndIcon(req);
+    const dmgBuffer = await buildMacOsDmg({
+      appUrl: resolvedUrl,
+      iconPngBuffer: iconBuffer,
+    });
+
+    res.setHeader('Content-Type', 'application/x-apple-diskimage');
+    res.setHeader('Content-Disposition', 'attachment; filename="Bloxd-Studio-1.0.0.dmg"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(dmgBuffer);
+  } catch (err: any) {
+    console.error('Error building macOS .dmg:', err);
+    res.status(500).json({ error: 'Failed to generate macOS .dmg package.' });
+  }
+});
+
+// 1f. Linux Universal Executable AppImage ("whatever Linux uses")
+app.get('/api/download/linux/appimage', async (req, res) => {
+  try {
+    const { resolvedUrl, iconBuffer } = await resolveAppUrlAndIcon(req);
+    const appImageBuffer = await buildLinuxAppImage({
+      appUrl: resolvedUrl,
+      iconPngBuffer: iconBuffer,
+    });
+
+    res.setHeader('Content-Type', 'application/x-iso9660-image');
+    res.setHeader('Content-Disposition', 'attachment; filename="Bloxd-Studio-1.0.0-x86_64.AppImage"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(appImageBuffer);
+  } catch (err: any) {
+    console.error('Error building Linux AppImage:', err);
+    res.status(500).json({ error: 'Failed to generate Linux AppImage binary.' });
+  }
+});
+
+// 1g. Linux Debian/Ubuntu .deb Installer Package
+app.get('/api/download/linux/deb', async (req, res) => {
+  try {
+    const { resolvedUrl, iconBuffer } = await resolveAppUrlAndIcon(req);
+    const debBuffer = await buildLinuxDeb({
+      appUrl: resolvedUrl,
+      iconPngBuffer: iconBuffer,
+    });
+
+    res.setHeader('Content-Type', 'application/vnd.debian.binary-package');
+    res.setHeader('Content-Disposition', 'attachment; filename="bloxd-studio_1.0.0_amd64.deb"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(debBuffer);
+  } catch (err: any) {
+    console.error('Error building Linux .deb:', err);
+    res.status(500).json({ error: 'Failed to generate Linux .deb package.' });
+  }
+});
+
+// 1h. Complete Linux Bundle (.zip containing AppImage, .deb, and scripts)
+app.get('/api/download/linux', async (req, res) => {
+  try {
+    const { resolvedUrl, iconBuffer } = await resolveAppUrlAndIcon(req);
+    const zipBuffer = await buildLinuxBundleZip({
+      appUrl: resolvedUrl,
+      iconPngBuffer: iconBuffer,
+    });
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="Bloxd-Studio-Linux.zip"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(zipBuffer);
+  } catch (err: any) {
+    console.error('Error building Linux download bundle:', err);
+    res.status(500).json({ error: 'Failed to generate Linux installer package.' });
+  }
+});
+
+// 1i. All-in-One Desktop Bundle (.zip containing .exe, .dmg, .deb, .AppImage, and logo)
+app.get('/api/download/all', async (req, res) => {
+  try {
+    const { resolvedUrl, iconBuffer } = await resolveAppUrlAndIcon(req);
+    const zipBuffer = await buildAllDesktopBundleZip({
+      appUrl: resolvedUrl,
+      iconPngBuffer: iconBuffer,
+    });
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="Bloxd-Studio-Desktop-All.zip"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(zipBuffer);
+  } catch (err: any) {
+    console.error('Error building all-in-one desktop bundle:', err);
+    res.status(500).json({ error: 'Failed to generate all-in-one desktop package.' });
   }
 });
 
@@ -543,7 +676,23 @@ app.post('/api/assistant', async (req, res) => {
 
 // Vite middleware in dev or static files in production
 async function startServer() {
+  const isDesktopRequest = (req: express.Request) => {
+    if (process.env.ELECTRON_RUN_AS_NODE === '1') return true;
+    const ua = String(req.get('user-agent') || '').toLowerCase();
+    return (
+      ua.includes('electron') ||
+      ua.includes('bloxdstudio-desktop') ||
+      ua.includes('bloxd-studio-app')
+    );
+  };
+
   if (process.env.NODE_ENV !== 'production') {
+    app.get(['/download', '/download/*'], (req, res, next) => {
+      if (isDesktopRequest(req)) {
+        return res.redirect('/');
+      }
+      next();
+    });
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -553,13 +702,27 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.join(__dirname, 'dist')));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    const distDir = path.join(APP_ROOT, 'dist');
+    app.use(express.static(distDir));
+    app.get(['/download', '/download/*'], (req, res) => {
+      if (isDesktopRequest(req)) {
+        return res.redirect('/');
+      }
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+    app.get('/', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+    app.get('/api/*', (_req, res) => {
+      res.status(404).json({ error: 'API route not found.' });
+    });
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const host = process.env.HOST || '0.0.0.0';
+  const server = app.listen(PORT, host, () => {
     console.log(`Bloxd Studio Server running on http://localhost:${PORT}`);
   });
 

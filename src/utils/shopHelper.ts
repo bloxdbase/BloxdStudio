@@ -140,6 +140,51 @@ export const EXPLORER_CREATE_PRESETS: ExplorerCreatePreset[] = [
       `// ${name} (TypeScript)\nonBlockStandStart = (playerId: PlayerId, x: number, y: number, z: number, blockName: BlockName) => {\n  // Official Bloxd.io typed world code\n};\n`,
   },
   {
+    kind: 'script',
+    label: 'Double Jump & Flight',
+    defaultName: 'DoubleJumpAndFlight',
+    language: 'javascript',
+    description: 'Double jump midair and toggle creative flight via chat /fly',
+    iconClass: 'fa-solid fa-feather-pointed',
+    iconColor: 'text-sky-400',
+    defaultCode: () => `/**
+ * Bloxd.io Double Jump & Flight System
+ */
+
+const playerJumpCounts = new Map();
+const playerLastJumpTime = new Map();
+
+playerCommand = (playerId, command) => {
+  if (command.trim().toLowerCase() === "fly") {
+    const isCreative = !api.getClientOption(playerId, "creative");
+    api.setClientOption(playerId, "creative", isCreative);
+    api.sendMessage(playerId, isCreative ? "Flight ENABLED" : "Flight DISABLED", { color: "aqua" });
+    return true;
+  }
+  return false;
+};
+
+onPlayerAltAction = (playerId) => {
+  const now = Date.now();
+  const lastTime = playerLastJumpTime.get(playerId) || 0;
+  const count = playerJumpCounts.get(playerId) || 0;
+  if (now - lastTime < 350 && count < 2) {
+    api.applyImpulse(playerId, 0, 14.5, 0);
+    api.playSound(playerId, "jump_boing", 0.7, 1.4);
+    api.sendFlyingMiddleMessage(playerId, "Double Jump!", 1.5, 1000);
+    playerJumpCounts.set(playerId, count + 1);
+  } else {
+    playerLastJumpTime.set(playerId, now);
+    playerJumpCounts.set(playerId, 1);
+  }
+};
+
+onBlockStandStart = (playerId, x, y, z, blockName) => {
+  playerJumpCounts.set(playerId, 0);
+};
+`,
+  },
+  {
     kind: 'product',
     label: 'Product',
     defaultName: 'SuperGemProduct',
@@ -382,49 +427,20 @@ onPlayerReleasedButton = (playerId, buttonId) => {
   },
   {
     kind: 'ui_middle_text_upper',
-    label: 'Middle Text Upper',
-    defaultName: 'MiddleTextUpper',
+    label: 'Middle Text',
+    defaultName: 'MiddleText',
     language: 'javascript',
-    description: 'Upper center HUD text via api.setClientOption(playerId, "middleTextUpper", ...)',
+    description: 'Single center HUD middle text — new messages queue and appear one after the other',
     iconClass: 'fa-solid fa-align-center',
     iconColor: 'text-cyan-400',
-    defaultCode: () => `// UI: Middle Text Upper — Client Option
+    defaultCode: () => `// UI: Middle Text (Only 1 Middle Text appears on screen at a time — queued ones come after)
 onPlayerJoin = (playerId) => {
   api.setClientOption(playerId, "middleTextUpper", [
     { str: "ROUND 1", style: { color: "#38bdf8", fontWeight: "bold", fontSize: "24px" } },
   ]);
-};
-`,
-  },
-  {
-    kind: 'ui_middle_text_top',
-    label: 'Middle Text Top',
-    defaultName: 'MiddleTextTop',
-    language: 'javascript',
-    description: 'Top-center HUD text via api.setClientOption(playerId, "middleTextTop", ...)',
-    iconClass: 'fa-solid fa-window-maximize',
-    iconColor: 'text-indigo-400',
-    defaultCode: () => `// UI: Middle Text Top — Client Option (level with FPS / coordinates bar)
-onPlayerJoin = (playerId) => {
-  api.setClientOption(playerId, "middleTextTop", [
-    { str: "WELCOME TO PLACE1", style: { color: "#ffffff", fontWeight: "bold" } },
-  ]);
-};
-`,
-  },
-  {
-    kind: 'ui_middle_text_lower',
-    label: 'Middle Text Lower',
-    defaultName: 'MiddleTextLower',
-    language: 'javascript',
-    description: 'Lower-center HUD text via api.setClientOption(playerId, "middleTextLower", ...)',
-    iconClass: 'fa-solid fa-minus',
-    iconColor: 'text-blue-400',
-    defaultCode: () => `// UI: Middle Text Lower — Client Option
-onPlayerJoin = (playerId) => {
-  api.setClientOption(playerId, "middleTextLower", [
-    { str: "Objective: Reach the finish!", style: { color: "#fde047", fontSize: "16px" } },
-  ]);
+  // Additional middle texts automatically wait and appear one after another:
+  api.queueMiddleTextUpper(playerId, "Get Ready!", 2200);
+  api.queueMiddleTextLower(playerId, "Objective: Reach the finish!", 2200);
 };
 `,
   },
@@ -443,6 +459,117 @@ onPlayerJoin = (playerId) => {
     { str: "Coins: 0\\n", style: { color: "#facc15" } },
     { str: "Stage: 1", style: { color: "#a1a1aa" } },
   ]);
+};
+`,
+  },
+
+  // --- Mesh Entity Category (attemptCreateMeshEntity) ---
+  {
+    kind: 'mesh_entity_box',
+    label: 'Box Mesh Entity',
+    defaultName: 'BoxMeshEntity',
+    language: 'javascript',
+    description: 'Create a Box mesh entity via api.attemptCreateMeshEntity("Box", ...)',
+    iconClass: 'fa-solid fa-cube',
+    iconColor: 'text-teal-400',
+    defaultCode: () => `// Mesh Entity: Box (api.attemptCreateMeshEntity)
+onPlayerJoin = (playerId) => {
+  const pos = api.getPosition(playerId);
+  const meshId = api.attemptCreateMeshEntity(
+    "Box",
+    {
+      width: 1.5,
+      height: 1.5,
+      depth: 1.5,
+      diffuseColor: [56, 189, 248],
+      autoRotate: true,
+    },
+    "FloatingBox",
+    { doPhysics: false }
+  );
+  if (meshId) {
+    api.setPosition(meshId, pos[0] + 2, pos[1] + 1, pos[2] - 3);
+  }
+};
+`,
+  },
+  {
+    kind: 'mesh_entity_block',
+    label: 'BloxdBlock Mesh Entity',
+    defaultName: 'BloxdBlockMesh',
+    language: 'javascript',
+    description: 'Create a scaled BloxdBlock mesh entity via api.attemptCreateMeshEntity("BloxdBlock", ...)',
+    iconClass: 'fa-solid fa-cubes',
+    iconColor: 'text-amber-400',
+    defaultCode: () => `// Mesh Entity: BloxdBlock (api.attemptCreateMeshEntity)
+onPlayerJoin = (playerId) => {
+  const pos = api.getPosition(playerId);
+  const meshId = api.attemptCreateMeshEntity(
+    "BloxdBlock",
+    {
+      blockName: "Block of Gold",
+      size: 1.4,
+      autoRotate: true,
+    },
+    "PrizeBlock"
+  );
+  if (meshId) {
+    api.setPosition(meshId, pos[0], pos[1] + 1.5, pos[2] - 4);
+  }
+};
+`,
+  },
+  {
+    kind: 'mesh_entity_person',
+    label: 'Person / NPC Mesh Entity',
+    defaultName: 'PersonMesh',
+    language: 'javascript',
+    description: 'Create a Person character mesh via api.attemptCreateMeshEntity("Person", ...)',
+    iconClass: 'fa-solid fa-person',
+    iconColor: 'text-sky-400',
+    defaultCode: () => `// Mesh Entity: Person NPC (api.attemptCreateMeshEntity)
+onPlayerJoin = (playerId) => {
+  const pos = api.getPosition(playerId);
+  const npcId = api.attemptCreateMeshEntity(
+    "Person",
+    {
+      size: 1,
+      pose: "standing",
+    },
+    "GuideNPC"
+  );
+  if (npcId) {
+    api.setPosition(npcId, pos[0] - 2, pos[1], pos[2] - 3);
+    api.setTargetedPlayerSettingForEveryone(npcId, "interactable", true);
+    api.setTargetedPlayerSettingForEveryone(npcId, "interactionPrompt", "Talk to Guide");
+  }
+};
+`,
+  },
+  {
+    kind: 'mesh_entity_leaderboard',
+    label: 'Leaderboard Mesh Entity',
+    defaultName: 'LeaderboardMesh',
+    language: 'javascript',
+    description: 'Create a 3D world Leaderboard via api.attemptCreateMeshEntity("Leaderboard", ...)',
+    iconClass: 'fa-solid fa-ranking-star',
+    iconColor: 'text-emerald-400',
+    defaultCode: () => `// Mesh Entity: Leaderboard (api.attemptCreateMeshEntity)
+onPlayerJoin = (playerId) => {
+  const pos = api.getPosition(playerId);
+  const boardId = api.attemptCreateMeshEntity(
+    "Leaderboard",
+    {
+      leaderboard: "Wins",
+      title: "Top Players",
+      scoreLabel: "Wins",
+      size: 1,
+    },
+    "WorldLeaderboard"
+  );
+  if (boardId) {
+    api.setPosition(boardId, pos[0], pos[1] + 2, pos[2] - 5);
+  }
 };
 `,
   },
@@ -579,6 +706,13 @@ export function getScriptKindMeta(script: StudioScript): { iconClass: string; ic
       label: script.language === 'typescript' ? 'index.ts (main)' : 'index.js (main)',
     };
   }
+  if (script.kind === 'ui_middle_text_top' || script.kind === 'ui_middle_text_lower') {
+    return {
+      iconClass: 'fa-solid fa-align-center',
+      iconColor: 'text-cyan-400',
+      label: 'Middle Text',
+    };
+  }
   if (script.kind && script.kind !== 'script') {
     const preset = EXPLORER_CREATE_PRESETS.find((p) => p.kind === script.kind);
     if (preset) {
@@ -586,6 +720,13 @@ export function getScriptKindMeta(script: StudioScript): { iconClass: string; ic
         iconClass: preset.iconClass,
         iconColor: preset.iconColor,
         label: preset.label,
+      };
+    }
+    if (script.kind.startsWith('mesh_entity')) {
+      return {
+        iconClass: 'fa-solid fa-cube',
+        iconColor: 'text-teal-400',
+        label: 'Mesh Entity',
       };
     }
   }

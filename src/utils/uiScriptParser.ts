@@ -16,11 +16,14 @@ export interface ParsedCustomButton {
   description?: string;
 }
 
+export interface ParsedMiddleTextItem {
+  spans: ParsedTextSpan[];
+  durationMs: number;
+}
+
 export interface ParsedBloxdUiState {
   customButtons: ParsedCustomButton[];
-  middleTextTop: ParsedTextSpan[];
-  middleTextUpper: ParsedTextSpan[];
-  middleTextLower: ParsedTextSpan[];
+  middleTextQueue: ParsedMiddleTextItem[];
   rightInfoText: ParsedTextSpan[];
   hasAnyUi: boolean;
 }
@@ -363,12 +366,18 @@ function parseCustomButtons(rawExpr: string, code: string): ParsedCustomButton[]
   return buttons;
 }
 
-function extractSetClientOptionCalls(code: string): Array<{ key: UiOptionKey; valueExpr: string }> {
-  const results: Array<{ key: UiOptionKey; valueExpr: string }> = [];
-  const callRegex = /\bapi\.setClientOption\s*\(/g;
-  let match: RegExpExecArray | null;
+interface ExtractedUiCall {
+  key: UiOptionKey | 'queueMiddleText';
+  valueExpr: string;
+  durationMs?: number;
+}
 
-  while ((match = callRegex.exec(code)) !== null) {
+function extractUiCalls(code: string): ExtractedUiCall[] {
+  const indexed: Array<{ index: number; call: ExtractedUiCall }> = [];
+
+  const optionRegex = /\bapi\.setClientOption\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = optionRegex.exec(code)) !== null) {
     const openIdx = match.index + match[0].length - 1;
     const balanced = extractBalanced(code, openIdx, '(', ')');
     if (!balanced) continue;
@@ -378,26 +387,48 @@ function extractSetClientOptionCalls(code: string): Array<{ key: UiOptionKey; va
     const optionKey = parseStringLiteral(args[1]);
     if (!optionKey || !UI_OPTION_KEYS.includes(optionKey as UiOptionKey)) continue;
 
-    results.push({
-      key: optionKey as UiOptionKey,
-      valueExpr: args[2],
+    indexed.push({
+      index: match.index,
+      call: {
+        key: optionKey as UiOptionKey,
+        valueExpr: args[2],
+      },
     });
   }
 
-  return results;
+  const queueRegex = /\bapi\.(?:queueMiddleTextUpper|queueMiddleTextLower)\s*\(/g;
+  while ((match = queueRegex.exec(code)) !== null) {
+    const openIdx = match.index + match[0].length - 1;
+    const balanced = extractBalanced(code, openIdx, '(', ')');
+    if (!balanced) continue;
+
+    const args = splitTopLevel(balanced.content, ',');
+    if (args.length < 2) continue;
+    const rawDur = args[2] ? Number(args[2].trim()) : 2400;
+    const durationMs = Number.isFinite(rawDur) && rawDur > 0 ? Math.min(Math.max(rawDur, 600), 10000) : 2400;
+
+    indexed.push({
+      index: match.index,
+      call: {
+        key: 'queueMiddleText',
+        valueExpr: args[1],
+        durationMs,
+      },
+    });
+  }
+
+  indexed.sort((a, b) => a.index - b.index);
+  return indexed.map((entry) => entry.call);
 }
 
 /**
  * Safely parses enabled StudioScript[] for Bloxd.io UI client options
- * (customButtons, middleTextTop, middleTextUpper, middleTextLower, RightInfoText)
- * without executing arbitrary code.
+ * (customButtons, single queued middleText, RightInfoText) without executing arbitrary code.
  */
 export function parseBloxdUiFromScripts(scripts: StudioScript[]): ParsedBloxdUiState {
   const state: ParsedBloxdUiState = {
     customButtons: [],
-    middleTextTop: [],
-    middleTextUpper: [],
-    middleTextLower: [],
+    middleTextQueue: [],
     rightInfoText: [],
     hasAnyUi: false,
   };
@@ -405,7 +436,7 @@ export function parseBloxdUiFromScripts(scripts: StudioScript[]): ParsedBloxdUiS
   for (const script of scripts) {
     if (!script.enabled || !script.code) continue;
     const clean = stripCommentsPreservingStrings(script.code);
-    const calls = extractSetClientOptionCalls(clean);
+    const calls = extractUiCalls(clean);
 
     for (const call of calls) {
       if (call.key === 'customButtons') {
@@ -414,13 +445,19 @@ export function parseBloxdUiFromScripts(scripts: StudioScript[]): ParsedBloxdUiS
           state.customButtons = buttons;
           state.hasAnyUi = true;
         }
+      } else if (call.key === 'RightInfoText') {
+        const spans = parseTextSpans(call.valueExpr, clean);
+        if (spans.length > 0) {
+          state.rightInfoText = spans;
+          state.hasAnyUi = true;
+        }
       } else {
         const spans = parseTextSpans(call.valueExpr, clean);
         if (spans.length > 0) {
-          if (call.key === 'middleTextTop') state.middleTextTop = spans;
-          else if (call.key === 'middleTextUpper') state.middleTextUpper = spans;
-          else if (call.key === 'middleTextLower') state.middleTextLower = spans;
-          else if (call.key === 'RightInfoText') state.rightInfoText = spans;
+          state.middleTextQueue.push({
+            spans,
+            durationMs: call.durationMs || 2600,
+          });
           state.hasAnyUi = true;
         }
       }
@@ -437,7 +474,7 @@ export function parseBloxdUiFromScripts(scripts: StudioScript[]): ParsedBloxdUiS
 export function extractUiPreviewSummary(script: StudioScript): string | null {
   if (!script.code) return null;
   const clean = stripCommentsPreservingStrings(script.code);
-  const calls = extractSetClientOptionCalls(clean);
+  const calls = extractUiCalls(clean);
   if (calls.length === 0) return null;
 
   const pieces: string[] = [];

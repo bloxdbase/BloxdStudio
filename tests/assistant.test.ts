@@ -267,9 +267,9 @@ test('mapGeminiError classifies status codes and references Settings > Secrets',
 
 test('assistant system instruction and tokenizer include all Bloxd globals.d.ts callbacks and GameApi methods', () => {
   assert.equal(BLOXD_GLOBALS.length, 6);
-  assert.equal(BLOXD_GLOBAL_CALLBACKS.length, 88);
+  assert.equal(BLOXD_GLOBAL_CALLBACKS.length, 89);
   assert.equal(BLOXD_GAME_API_PROPERTIES.length, 3);
-  assert.equal(BLOXD_GAME_API_METHODS.length, 257);
+  assert.equal(BLOXD_GAME_API_METHODS.length, 258);
   assert.equal(BLOXD_MOB_SETTINGS.length, 66);
   assert.equal(BLOXD_OTHER_ENTITY_SETTINGS.length, 19);
 

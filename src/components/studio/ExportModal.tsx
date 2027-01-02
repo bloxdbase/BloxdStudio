@@ -418,9 +418,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </h3>
                 <p className="text-xs text-slate-400 max-w-md mx-auto mb-3.5">
                   Combines all builds into 1 whole <span className="font-mono text-emerald-300">.bloxdschem</span>, guarantees a main{' '}
-                  <span className="font-mono text-sky-300">index.js</span> / <span className="font-mono text-sky-300">index.ts</span>, compiles Shop Items into{' '}
-                  <span className="font-mono text-fuchsia-300">shop.js</span> (<span className="font-mono">api.createShopItem</span>), and exports each script as{' '}
-                  <span className="font-mono text-amber-300">.js/.ts</span>.
+                  <span className="font-mono text-sky-300">index.js</span> / <span className="font-mono text-sky-300">index.ts</span>, exports folder scripts as{' '}
+                  <span className="font-mono text-amber-300">foldername/filename.js</span>, converts nested scripts to{' '}
+                  <span className="font-mono text-amber-300">.js</span> with parent imports, and compiles Shop Items into{' '}
+                  <span className="font-mono text-fuchsia-300">Shop/shop.js</span>.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
@@ -555,6 +556,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                                           main
                                         </span>
                                       )}
+                                      {sf.isNested && (
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-semibold">
+                                          nested .js{sf.parentScriptName ? ` ↳ ${sf.parentScriptName}` : ''}
+                                        </span>
+                                      )}
                                       {sf.id === 'generated_shop' && (
                                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40 font-semibold">
                                           api.createShopItem
@@ -575,6 +581,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                                     <div className="text-[10px] text-slate-500">
                                       {sf.lineCount} {sf.lineCount === 1 ? 'line' : 'lines'} •{' '}
                                       {formatBytes(sf.sizeBytes)}
+                                      {sf.importStatement && (
+                                        <span className="ml-2 font-mono text-cyan-400/90">
+                                          linked via {sf.importStatement}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
                                 </button>
@@ -674,17 +685,31 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                  {scripts.map((sc) => (
+                  {scripts.map((sc) => {
+                    const folderName = sc.folderId
+                      ? folders.find((f) => f.id === sc.folderId)?.name
+                      : null;
+                    const parentName = sc.parentScriptId
+                      ? scripts.find((p) => p.id === sc.parentScriptId)?.name?.replace(/\.(js|ts)$/i, '')
+                      : null;
+                    const baseName = sc.name.replace(/\.(js|ts)$/i, '');
+                    const displayPath = [folderName, parentName, baseName].filter(Boolean).join('/');
+                    return (
                     <div
                       key={sc.id}
                       className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2"
                     >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <i className="fa-solid fa-scroll text-emerald-400 text-xs" />
-                          <span className="font-mono text-xs text-white font-medium">
-                            {sc.name.replace(/\.(js|ts)$/i, '')}
+                        <div className="flex items-center gap-2 min-w-0">
+                          <i className="fa-solid fa-scroll text-emerald-400 text-xs shrink-0" />
+                          <span className="font-mono text-xs text-white font-medium truncate">
+                            {displayPath}
                           </span>
+                          {parentName && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">
+                              nested
+                            </span>
+                          )}
                         </div>
                         <button
                           onClick={() => handleCopy(sc.code, sc.id)}
@@ -712,7 +737,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         {sc.code}
                       </pre>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

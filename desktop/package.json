@@ -1,0 +1,127 @@
+{
+  "name": "bloxd-studio-desktop",
+  "version": "1.0.0",
+  "description": "Bloxd Studio Desktop Application (Windows .exe, macOS .dmg & Linux .deb/.AppImage) with Roblox to Bloxd Converter",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis portable",
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:linux": "electron-builder --linux AppImage deb",
+    "dist:all": "electron-builder -mwl"
+  },
+  "devDependencies": {
+    "electron": "^34.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.bloxd.studio",
+    "productName": "Bloxd Studio",
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist",
+        "to": "bloxd-app/dist"
+      },
+      {
+        "from": "../dist-server",
+        "to": "bloxd-app/dist-server"
+      },
+      {
+        "from": "../public/bloxd-node-modules",
+        "to": "bloxd-app/public/bloxd-node-modules"
+      },
+      {
+        "from": "../public/assets/aistudio/bloxd_studio_logo_9c6320de.png",
+        "to": "bloxd-app/public/assets/aistudio/bloxd_studio_logo_9c6320de.png"
+      }
+    ],
+    "win": {
+      "icon": "../public/assets/aistudio/bloxd_studio_logo_9c6320de.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Bloxd Studio"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "../public/assets/aistudio/bloxd_studio_logo_9c6320de.png",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Bloxd Studio ${version}"
+    },
+    "linux": {
+      "category": "Development",
+      "icon": "../public/assets/aistudio/bloxd_studio_logo_9c6320de.png",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "fileAssociations": [
+      {
+        "ext": "rbxlx",
+        "name": "Roblox Place XML",
+        "description": "Convert Roblox Place XML to Bloxd (.bloxdschem, .js, .bx)",
+        "mimeType": "application/x-roblox-place-xml"
+      },
+      {
+        "ext": "rbxmx",
+        "name": "Roblox Model XML",
+        "description": "Convert Roblox Model XML to Bloxd (.bloxdschem, .js, .bx)",
+        "mimeType": "application/x-roblox-model-xml"
+      },
+      {
+        "ext": "luau",
+        "name": "Roblox Luau Script",
+        "description": "Convert Roblox Luau script to Bloxd .js",
+        "mimeType": "text/x-lua"
+      },
+      {
+        "ext": "bx",
+        "name": "Bloxd Studio World",
+        "description": "Bloxd Studio world export",
+        "mimeType": "application/x-bloxd-world"
+      }
+    ]
+  }
+}

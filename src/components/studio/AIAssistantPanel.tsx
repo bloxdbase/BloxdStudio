@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Editor from '@monaco-editor/react';
 import {
-  Sparkles,
   Send,
   X,
   Check,
@@ -22,6 +21,7 @@ import {
   Hammer,
   CheckCircle2,
 } from 'lucide-react';
+import bloxdAiLogo from '../../assets/images/bloxd_ai_logo_1798822175496.jpg';
 import confetti from 'canvas-confetti';
 import {
   SkyPreset,
@@ -89,7 +89,7 @@ interface Message {
 
 const WELCOME_MESSAGE = `### Bloxd Studio AI Ready
 
-Tell me what game mechanic to script or what structure to build on **Place1**. I use official **Bloxd.io GameApi** parameters and can build directly with \`build_block_<block>(x, y, z)\` commands.
+Tell me what game mechanic to script or what structure to build in **your Bloxd world**. I use official **Bloxd.io GameApi** parameters and can build directly with \`build_block_<block>(x, y, z)\` commands.
 
 - Example: \`build_block_generator_spawn_red(0, 1, 0)\` or \`build_block_stone_brick(-4, 0, -4, 4, 0, 4)\`
 - Ask for a full game (parkour, Bedwars, PvP, tycoon) and I will write runnable Bloxd.io code.`;
@@ -480,9 +480,13 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
       {/* Bloxd.io Dark Header */}
       <div className="px-4 py-3 bg-[#18181b] border-b border-[#27272a] flex items-center justify-between shrink-0 select-none">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#0284c7] flex items-center justify-center text-white shrink-0">
-            <Sparkles className="w-4 h-4" />
-          </div>
+          <img
+            src={bloxdAiLogo}
+            alt="Bloxd Studio AI"
+            referrerPolicy="no-referrer"
+            className="w-7 h-7 rounded-lg object-cover border border-sky-500/40 shrink-0"
+            draggable={false}
+          />
           <div className="min-w-0">
             <div className="tracking-tight text-sm font-bold text-white truncate">
               Bloxd Studio AI
