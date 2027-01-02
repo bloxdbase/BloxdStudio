@@ -8,7 +8,6 @@
   A 3D world builder, schematic designer, and script editor for <strong>Bloxd.io</strong>.
 </p>
 <h2>Preview: https://fictional-sniffle-4j5vgq9v5r54hv75-3000.app.github.dev/</h2>
----
 
 ## Features
 
